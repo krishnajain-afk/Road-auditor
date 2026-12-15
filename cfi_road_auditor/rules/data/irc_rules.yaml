@@ -643,6 +643,7 @@ rules:
   standard_ref: "IRC:119-2015 Cl. 3 (clear zone 3-9 m by speed & slope); IRC:SP:84 Cl. 9"
   requirement: "No unprotected rigid objects within the clear zone (>= 3 m from carriageway edge at 60 km/h; wider at higher speeds)."
   check: {type: asset_attr, asset: pole, attr: lateral_offset_m, op: "<", threshold: {urban: 0.6, rural: 3.0, expressway: 4.5}}
+  requires_mode: drive   # lateral offset is measured from the carriageway edge; meaningless from a footpath camera
   severity: high
   likelihood: occasional
   users: [car occupants, motorcyclists]
@@ -1808,6 +1809,7 @@ rules:
     asset: street_light
     max_gap_m: 50
     min_length_m: 200
+  requires_mode: drive   # a footpath camera pitched down rarely frames luminaires; night footpath lighting is LGT-005
   applies_to:
   - urban_arterial
   - urban_sub_arterial

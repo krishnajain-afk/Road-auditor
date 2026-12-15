@@ -32,6 +32,22 @@ def _pm(parts, st):
     return Paragraph(html, st)
 
 
+
+def _pdf_sized(path: str, max_w: int = 1200, quality: int = 78) -> str:
+    """A print-sized copy of a large evidence image (the PDF embeds JPEGs as-is; 16 full-size pairs made a 13 MB file)."""
+    try:
+        import cv2
+        img = cv2.imread(path)
+        if img is None or img.shape[1] <= max_w:
+            return path
+        out = os.path.join(os.path.dirname(path), "_pdf_" + os.path.basename(path))
+        if not os.path.exists(out):
+            h = int(img.shape[0] * max_w / img.shape[1])
+            cv2.imwrite(out, cv2.resize(img, (max_w, h), interpolation=cv2.INTER_AREA), [cv2.IMWRITE_JPEG_QUALITY, quality])
+        return out
+    except Exception:
+        return path
+
 def write_pdf(report: AuditReport, path: str) -> str:
     ss = getSampleStyleSheet()
     small = ParagraphStyle("small", parent=ss["BodyText"], fontSize=7.5, leading=9.5, alignment=TA_LEFT)
@@ -42,7 +58,11 @@ def write_pdf(report: AuditReport, path: str) -> str:
     rm, s = report.road_model, report.summary
     el = [_p(report.title, h1), _p(f"Report {report.report_id} | {report.generated_at} | CFI Road Auditor v{report.tool_version} | Stage-5 RSA per IRC:SP:88-2019", small), Spacer(1, 6)]
     el.append(_p("1. Executive summary", h2))
-    kp = [["Safety score", f"{s.overall_score}/100"], ["Indicative star band", "*" * s.star_rating + f" ({s.star_rating}/5, not an official iRAP rating)"],
+    if s.rated:
+        kp = [["Safety score", f"{s.overall_score}/100"], ["Indicative star band", "*" * s.star_rating + f" ({s.star_rating}/5, not an official iRAP rating)"]]
+    else:
+        kp = [["Safety score", "not rated"], ["Why", s.rating_note]]
+    kp += [
           ["Findings", f"{s.n_findings} (critical {s.n_by_severity.get('critical', 0)}, high {s.n_by_severity.get('high', 0)}, medium {s.n_by_severity.get('medium', 0)}, low {s.n_by_severity.get('low', 0)})"],
           ["Surveyed length", f"{s.length_m:.0f} m"], ["Road class / design speed", f"{rm.road_class.value} / {rm.design_speed_kmph} km/h"],
           ["Checklist coverage", f"{s.coverage_pct}% ({s.assessed_rules} assessed, {s.not_assessed_rules} not assessable from media)"]]
@@ -80,7 +100,7 @@ def write_pdf(report: AuditReport, path: str) -> str:
             if g.get("pair") and os.path.exists(g["pair"]):
                 try:
                     el.append(_p(f"Frame {g['frame_index']} - Ch. {g['chainage_m']:.0f} m - " + "; ".join(f"{it['n']} {it['finding_id']}" for it in g["items"][:6]), small))
-                    el.append(Image(g["pair"], width=180 * mm, height=110 * mm, kind="proportional"))
+                    el.append(Image(_pdf_sized(g["pair"]), width=180 * mm, height=110 * mm, kind="proportional"))
                     el.append(Spacer(1, 6))
                 except Exception:
                     pass
@@ -94,7 +114,7 @@ def write_pdf(report: AuditReport, path: str) -> str:
         el.append(t)
         if f.evidence and f.evidence[0].crop_path and os.path.exists(f.evidence[0].crop_path):
             try:
-                el.append(Image(f.evidence[0].crop_path, width=120 * mm, height=68 * mm, kind="proportional"))
+                el.append(Image(_pdf_sized(f.evidence[0].crop_path, max_w=900), width=120 * mm, height=68 * mm, kind="proportional"))
             except Exception:
                 pass
         el.append(Spacer(1, 8))

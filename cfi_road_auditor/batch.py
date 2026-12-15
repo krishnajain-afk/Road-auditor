@@ -54,7 +54,7 @@ def main(argv=None) -> int:
                 ctx["assumed_speed_kmph"] = a.assumed_speed
             rep = audit(m, cfg, None, ctx)
             s = rep.summary
-            rows.append({"media": m, "report_id": rep.report_id, "score": s.overall_score, "stars": s.star_rating, "findings": s.n_findings,
+            rows.append({"media": m, "report_id": rep.report_id, "score": s.overall_score if s.rated else None, "stars": s.star_rating if s.rated else None, "findings": s.n_findings,
                          "by_severity": s.n_by_severity, "length_m": round(s.length_m), "coverage_pct": s.coverage_pct,
                          "checklist": s.checklist_counts, "top_risks": s.top_risks, "outputs": rep.outputs, "status": "ok"})
         except Exception as e:  # keep going

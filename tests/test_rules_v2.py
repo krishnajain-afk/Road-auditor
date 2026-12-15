@@ -265,3 +265,44 @@ def test_v1_reviewed_fixture_still_converts():
     assert vlm_to_detections(fr, j, 1000, 1000)
     assert "vlm_footpath_present" in vlm_to_metrics(j)
     json.dumps(CHECKLIST_SCHEMA)
+
+
+def test_near_merge_and_readable_attr_phrase():
+    """Three footpath defects 1 m apart on the same side become one finding spanning the run, with readable wording."""
+    from cfi_road_auditor.schemas import Asset, AssetType, RoadClass, RoadModel, Segment
+    from cfi_road_auditor.rules.engine import RuleEngine
+    rm = RoadModel(road_class=RoadClass.URBAN_ARTERIAL, length_m=100)
+    rm.context["survey_mode"] = "walk"
+    rm.segments = [Segment(segment_id="S001", start_m=0, end_m=100, metrics={})]
+    rm.assets = [Asset(asset_id=f"A{i}", asset=AssetType.POTHOLE, chainage_m=40 + i, side="left", confidence=0.8,
+                       attributes={"where": "footpath", "note": "broken pavers"}) for i in range(3)]
+    rm.assets.append(Asset(asset_id="B1", asset=AssetType.POTHOLE, chainage_m=70, side="left", confidence=0.8, attributes={"where": "footpath"}))
+    f, _ = RuleEngine().evaluate(rm)
+    ped = [x for x in f if x.rule_id == "PED-011"]
+    assert len(ped) == 2
+    run = next(x for x in ped if x.chainage_m == 40)
+    assert run.chainage_end_m == 42 and "3 instances" in run.observed
+    assert "required ==" not in run.observed and "located on the footpath" in run.observed
+
+
+def test_requires_window_beyond_survey_is_flagged():
+    from cfi_road_auditor.schemas import Asset, AssetType, RoadClass, RoadModel, Segment
+    from cfi_road_auditor.rules.engine import RuleEngine
+    rm = RoadModel(road_class=RoadClass.URBAN_ARTERIAL, length_m=80)
+    rm.context["survey_mode"] = "walk"; rm.context["vlm_used"] = True
+    rm.segments = [Segment(segment_id="S001", start_m=0, end_m=80, metrics={})]
+    rm.assets = [Asset(asset_id="W", asset=AssetType.WORK_ZONE, chainage_m=50, confidence=0.9, attributes={})]
+    f, _ = RuleEngine().evaluate(rm)
+    wz = next(x for x in f if x.rule_id == "WZ-001")
+    assert "window_beyond_survey" in wz.tags and wz.confidence <= 0.55 and "before the survey start" in wz.observed
+
+
+def test_single_frame_without_vision_pass_is_not_rated():
+    from cfi_road_auditor.schemas import RoadClass, RoadModel
+    from cfi_road_auditor.rules.engine import RuleEngine
+    from cfi_road_auditor.scoring.risk import summarise
+    rm = RoadModel(road_class=RoadClass.URBAN_ARTERIAL, length_m=0)
+    rm.context["capabilities"] = {"car": True}
+    f, c = RuleEngine().evaluate(rm)
+    s = summarise(rm, f, c)
+    assert s.rated is False and "Not rated" in s.rating_note and s.n_findings == 0

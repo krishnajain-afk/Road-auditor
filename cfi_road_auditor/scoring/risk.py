@@ -57,6 +57,10 @@ def risk_label(score: int) -> str:
     return "Info"
 
 
+MIN_RULES_FOR_RATING = 20
+MIN_COVERAGE_FOR_RATING = 20.0
+
+
 def _stars_from_density(risk_per_100m: float) -> int:
     # indicative bands (not iRAP): calibrated so a road with one Intolerable finding per 100 m is 1-star
     if risk_per_100m < 1.0:
@@ -86,9 +90,17 @@ def summarise(rm: RoadModel, findings: Sequence[Finding], compliance: Sequence[C
     na = [c for c in compliance if c.status == "not_assessed"]
     applicable = [c for c in compliance if c.status != "not_applicable"]
     top = [f"{f.finding_id}: {f.title} @ Ch. {f.chainage_m:.0f} m" for f in sorted(findings, key=lambda f: -f.risk_score)[:5]]
+    coverage = round(100.0 * len(assessed) / max(1, len(applicable)), 1)
+    # A score of 100 from a single frame with no vision pass would be a lie: rate only when enough rules could be checked.
+    rated, note = True, ""
+    if len(assessed) < MIN_RULES_FOR_RATING or coverage < MIN_COVERAGE_FOR_RATING:
+        rated = False
+        note = (f"Not rated: only {len(assessed)} rules ({coverage}%) could be assessed from this media. "
+                f"A score needs at least {MIN_RULES_FOR_RATING} assessed rules and {MIN_COVERAGE_FOR_RATING:.0f}% coverage "
+                f"(more footage, GPS, the vision pass or more detectors).")
     return AuditSummary(
         overall_score=round(score, 1), star_rating=_stars_from_density(per100), star_rating_by_user=by_user,
         n_findings=len(findings), n_by_severity=dict(n_sev), n_by_category=dict(n_cat), top_risks=top, length_m=rm.length_m,
         assessed_rules=len(assessed), compliant_rules=len([c for c in assessed if c.status == "compliant"]),
-        not_assessed_rules=len(na), coverage_pct=round(100.0 * len(assessed) / max(1, len(applicable)), 1),
+        not_assessed_rules=len(na), coverage_pct=coverage, rated=rated, rating_note=note,
     )

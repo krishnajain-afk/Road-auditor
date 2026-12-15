@@ -95,3 +95,51 @@ single-page web UI at `/`.
 * No crash-data (eDAR/iRAD) fusion yet; the report spec in the research notes defines the black-spot dossier format.
 * Production: GPU inference, 5-10 fps sampling, multi-object tracking, both-direction merge, auditor review UI with
   accept/modify/reject per finding (IRC:SP:88 response report), PostGIS storage, authority dashboards.
+
+## 12. Additions in v0.3 (Right to Walk release)
+
+### Survey modes
+`config.survey_mode` is `drive` or `walk` and flows into the pipeline, fusion, road model and rule engine through
+`RoadModel.context["survey_mode"]`. In walk mode: the ground plane under the camera is the footpath (its measured width
+becomes `footpath_width_m`); the vanishing-point pitch search is limited to 5-25 degrees down; lane and marking logic
+is skipped; geometric mounting heights are dropped for non-vision detections (an eye-level camera cannot measure them);
+defects in the central field of view are footpath defects; single-frame potholes are capped at 0.45 confidence;
+signal heads are merged per junction; the assumed speed without GPS is 4.5 km/h. Rules that need a carriageway camera
+carry `requires_mode: drive` (20 rules) and are reported *not assessed - needs a drive survey*.
+
+### Rule engine v2 (`rules/engine.py`)
+* Thresholds may be a number, a `{class: value}` map, a `{group: value}` map (urban / rural / expressway), a
+  `{terrain: value}` or `{land_use: value}` map, or a named token.
+* Check types added: `asset_requires` with `requires_all`, `requires_metric` (evaluated at the asset's own segment) and
+  `asset_where`; `asset_forbidden_near`; `asset_size`; `spacing` with `alt_assets`; segment gates `requires_metric`,
+  `requires_metric_any`, `requires_flag_true/false`, `requires_flags`, `requires_count_zero`.
+* Capability gating: the set of asset types the loaded detectors and the vision pass can observe is attached to the
+  road model; a rule whose required assets are outside it returns *not assessed* instead of a false "compliant".
+* `asset_requires` says when its search window reaches beyond the surveyed length (tag `window_beyond_survey`,
+  confidence capped at 0.55) instead of asserting that something is absent where the camera never looked.
+* Point findings of one rule on the same side within 3 m (`merge_within_m`) merge into one finding spanning the run,
+  keeping up to four evidence frames. Segment findings on adjacent segments merge as before.
+* Attribute findings are phrased for readers ("surface defect at Ch. 38 m, left, located on the footpath - broken
+  pavers"), not as predicate dumps.
+* IDs `CFI-RSA-<km>+<mmm>-<CAT>-<nn>` are assigned after all merges.
+
+### Vision checklist schema v2 (`vlm/claude_vision.py`)
+Adds footpath accessibility (`continuous`, `both_sides`, `tactile_present/condition`, `headroom_ok`, `kerb_height_m`),
+`kerb_ramps[]` with slope and flush state, `footpath_obstructions[]` with a `kind` vocabulary (pole, tree, transformer,
+hoarding, parked_car, hawker, construction_material, open_tree_pit, …) and residual clear width, `crossing` (refuge,
+bollard spacing, guardrail), `drainage`, `bus_stop`, `property_access`, `work_zone` (trench barricaded, diversion
+signed), and `context.land_use / minor_road_junction / cycle_track`. v1 files from earlier reviews still load.
+The pass runs live (`--vlm`) or replays reviewed JSON (`--vlm-cache DIR`); `data/reviews/` holds 64 reviewed frames.
+
+### Annotated evidence (`report/visuals.py`)
+Every frame that carries findings is rendered with numbered badges in the severity colours, a header with frame time
+and chainage, a legend that repeats the finding IDs, thin blue context boxes for reference assets (zebra, signal, hump),
+and is paired with the untouched original (*ORIGINAL | WHAT THE AUDITOR FLAGGED*). Findings without image coordinates
+are badged under the header and labelled with their chainage. A chainage strip chart (one row per category, marker
+size = risk) opens the HTML and PDF.
+
+### Outputs per audit
+`audit_report.{pdf,html,json}`, `audit_register.xlsx`, `audit_findings.{csv,geojson,kml}`, `audit_strip_plan.dxf`,
+`evidence/<finding>.jpg`, `evidence/frames/frame_*_annotated.jpg` and `_pair.jpg`, `evidence/chainage_strip.png`,
+`frames/` (re-usable with `--reuse-frames`). `cfi-batch` audits many files and writes `batch_index.md`;
+`python -m cfi_road_auditor.corridor` merges reports into a corridor summary.

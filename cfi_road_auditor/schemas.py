@@ -427,6 +427,8 @@ class AuditSummary(BaseModel):
     compliant_rules: int = 0
     not_assessed_rules: int = 0
     coverage_pct: float = 0.0            # fraction of applicable rules that could be assessed from the media
+    rated: bool = True                   # False when too little could be assessed for the score / stars to mean anything
+    rating_note: str = ""
     checklist_counts: Dict[str, int] = Field(default_factory=dict)   # IRC:SP:88 items by status
 
 

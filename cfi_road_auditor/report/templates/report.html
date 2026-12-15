@@ -12,6 +12,8 @@ table{border-collapse:collapse;width:100%;font-size:12.5px}th,td{border:1px soli
 .st.compliant{color:var(--low);font-weight:600}.st.non_compliant{color:var(--crit);font-weight:600}.st.not_assessed{color:var(--muted)}.st.not_applicable{color:#aaa}
 .finding{border:1px solid var(--line);border-radius:10px;padding:14px;margin:12px 0;page-break-inside:avoid}.finding img{max-width:100%;border-radius:6px;margin-top:8px}
 .stars{color:#e0a800;font-size:20px;letter-spacing:2px}.small{font-size:12px;color:var(--muted)}
+img{max-width:100%;height:auto}
+@media (max-width:700px){body{padding:14px}h1{font-size:22px}table{display:block;overflow-x:auto;max-width:100%}.grid{grid-template-columns:1fr 1fr}}
 .warn{background:#fff8e1;border:1px solid #ffe08a;border-radius:8px;padding:10px 12px}
 @media print{body{padding:12mm}.finding{break-inside:avoid}}
 </style></head><body>
@@ -20,8 +22,13 @@ table{border-collapse:collapse;width:100%;font-size:12.5px}th,td{border:1px soli
 
 <h2>1. Executive summary</h2>
 <div class="grid">
+{% if s.rated %}
  <div class="card"><b>{{ s.overall_score }}</b><span>Safety score (0-100)</span></div>
  <div class="card"><b class="stars">{{ '★' * s.star_rating }}{{ '☆' * (5 - s.star_rating) }}</b><span>Indicative star band (not an official iRAP rating)</span></div>
+{% else %}
+ <div class="card"><b>n/r</b><span>Not rated - too little could be assessed (see note below)</span></div>
+ <div class="card"><b class="stars">-</b><span>No star band without a rating</span></div>
+{% endif %}
  <div class="card"><b>{{ s.n_findings }}</b><span>Findings</span></div>
  <div class="card"><b>{{ s.n_by_severity.get('critical',0) }} / {{ s.n_by_severity.get('high',0) }}</b><span>Critical / High</span></div>
  <div class="card"><b>{{ '%.0f'|format(s.length_m) }} m</b><span>Surveyed length</span></div>
@@ -31,10 +38,11 @@ table{border-collapse:collapse;width:100%;font-size:12.5px}th,td{border:1px soli
 <p><b>Road class:</b> {{ rm.road_class.value.replace('_',' ') }} &middot; <b>Design speed:</b> {{ rm.design_speed_kmph }} km/h
 {% if rm.posted_speed_kmph %}&middot; <b>Posted:</b> {{ rm.posted_speed_kmph }} km/h{% endif %} &middot; <b>Terrain:</b> {{ rm.terrain.value }}
 {% if rm.context.get('location') %}&middot; <b>Location:</b> {{ rm.context.location }}{% endif %}</p>
+{% if not s.rated %}<div class="warn">{{ s.rating_note }}</div>{% endif %}
 <h3>Top risks</h3><ol>{% for t in s.top_risks %}<li>{{ t }}</li>{% endfor %}</ol>
-<h3>Star band by road user (indicative)</h3>
+{% if s.rated %}<h3>Star band by road user (indicative)</h3>
 <table><tr>{% for k,v in s.star_rating_by_user.items() %}<th>{{ k.replace('_',' ') }}</th>{% endfor %}</tr>
-<tr>{% for k,v in s.star_rating_by_user.items() %}<td class="stars">{{ '★' * v }}{{ '☆' * (5 - v) }}</td>{% endfor %}</tr></table>
+<tr>{% for k,v in s.star_rating_by_user.items() %}<td class="stars">{{ '★' * v }}{{ '☆' * (5 - v) }}</td>{% endfor %}</tr></table>{% endif %}
 
 <h2>2. Scope, methodology & limitations</h2>
 <table>

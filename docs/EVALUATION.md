@@ -1,6 +1,7 @@
 # CFI Road Auditor - evaluation, honest accuracy statement and the path to the 98 % target
 
-Last updated: 2026-11-07 (v0.1). All numbers below are reproducible with the commands shown.
+Last updated: 2026-12-15 (v0.3). All numbers below are reproducible with the commands shown. Sections 2-7 are the
+synthetic and detector results (re-run unchanged on v0.3); section 8 is the real Gurugram footage.
 
 ## 1. What was measured and how
 
@@ -92,7 +93,7 @@ register reliable.
 | Camera self-calibration (pitch, height) | 98 % pitch within 0.5 deg; height needs zebra or user input | Yes | Ask the surveyor for mount height; add lane-dash period (IRC:35) as a second scale cue |
 | Sign inventory (presence, mounting height, lateral) | 93 % F1 on synthetic plates | Yes for presence; type/legibility needs learned model | `cfi_signs.pt` (21 Indian classes) + Claude vision for text/condition; collect faded/vandalised samples |
 | Potholes / cracks | classical 0.60 F1; YOLO fine-tune in progress | 85-90 % realistic for potholes > 0.3 m; 98 % only with multi-frame confirmation + auditor confirm | RDD2022-India + local footage fine-tune, GPU, 5-10 fps sampling, track-level confirmation (>= 2 frames) |
-| Footpath width / obstruction, barriers, drains, encroachment | VLM pass (not run here - no API key in the build environment) | 90 %+ with VLM, 98 % with human-in-loop | Enable `--vlm`; add a Vistas/IDD segmentation model for footpath width in metres |
+| Footpath width / obstruction, kerb ramps, tactile, drains, trenches, encroachment | Vision checklist v2, replayed from 64 reviewed frames on five real walks (section 8); live pass needs an API key | 90 %+ with the vision pass, 98 % with human-in-loop | Independent auditor scoring of the five walks; a Vistas/IDD segmentation model for footpath width without the vision pass |
 | Night lighting | luminance proxies only | No (needs lux meter) | Pair with a calibrated luminance camera or lux logger |
 | Crash-data / black-spot context | not implemented | n/a | eDAR / iRAD import; MoRTH black-spot dossier format is specified in the research note |
 
@@ -142,3 +143,69 @@ This is a **prototype**: 221 images for 21 classes is far too little. It is ship
 classes the colour detector cannot (e.g. "Truck Speed 80" at 0.99 confidence on a held-out image feeds `posted speed`),
 but the colour/shape detector and COCO stop-sign class remain the primary sign sources until a few thousand labelled
 Indian sign crops are added (IRTSD / own footage). Train with `scripts/train_detectors.sh` (GPU: `DEVICE=0`).
+
+## 8. Real footage - five Right to Walk footpath walks in Gurugram (Nov 2026)
+
+Smart-glasses footage recorded at eye level while walking the footpath (survey 1 on 6 Nov along the GMDA wall; four walks
+on 13 Nov in Sector 55/56). No GPS track (chainage from the walk-mode assumed speed of 4.5 km/h), camera height 1.55 m,
+pitch about 12 degrees down, one frame per second. Run in `--mode walk` with the vision checklist replayed from the
+reviewed per-frame JSON committed under `data/reviews/<walk>/` (64 frames, v1 schema, upgraded automatically). Every
+finding was opened against its original | annotated photo pair and the footage; the independent scoring by a certified
+auditor (section 6) is still to be done.
+
+```bash
+cfi-audit <walk>.MOV --mode walk --vlm-cache data/reviews/<walk> --road-class urban_arterial --posted-speed 50 \
+          --camera-height 1.55 --camera-pitch 12 --hfov 70 --interval 1 --out outputs/real/<walk>
+python -m cfi_road_auditor.corridor --out outputs/real/corridor_summary outputs/real/*/audit_report.json
+```
+
+Five walks, 938 m, 138 findings (v0.3, after merging repeats within 3 m):
+
+| Walk | Date | Length (m) | Assets | Findings | C / H / M / L | Score | Rules assessed / coverage | Checklist deficient / satisfactory / manual |
+|---|---|---|---|---|---|---|---|---|
+| survey1 | 6 Nov 2026 | 168 | 37 | 22 | 2 / 13 / 6 / 1 | 6.2 | 33 / 30.8% | 9 / 7 / 14 |
+| video-372 | 13 Nov 2026 | 224 | 56 | 26 | 1 / 11 / 13 / 0 | 8.1 | 35 / 32.7% | 9 / 7 / 16 |
+| video-379 | 13 Nov 2026 | 224 | 50 | 34 | 0 / 20 / 13 / 1 | 5.5 | 34 / 31.8% | 15 / 6 / 14 |
+| video-433 | 13 Nov 2026 | 139 | 35 | 23 | 2 / 9 / 12 / 0 | 5.1 | 32 / 29.9% | 5 / 8 / 16 |
+| video-444 | 13 Nov 2026 | 184 | 54 | 33 | 1 / 14 / 18 / 0 | 5.1 | 33 / 30.8% | 9 / 6 / 16 |
+
+Coverage of about 30 % is expected for a daytime footpath walk: 20 rules need a drive survey, 14 checklist items are
+manual (crash records, skid, signal timing), and lighting / retro-reflectivity need instruments. The report lists every
+one of them as *not assessed* with the reason.
+
+What the five walks found, by rule:
+
+| Rule | Deficiency | Count |
+|---|---|---|
+| PED-011 | Footpath surface broken / uneven / missing pavers | 55 |
+| PED-012 | Obstruction inside footpath clear width (tree / pole / slab / parked vehicle) | 24 |
+| PED-015 | Footpath ends / is interrupted without a kerb ramp | 9 |
+| PED-002 | Footpath clear width below 1.8 m | 7 |
+| PED-003 | Footpath obstructed / encroached (segment level) | 6 |
+| PED-034 | Construction material / debris / garbage dumped on footpath | 6 |
+| PAV-001 | Pothole on carriageway | 4 |
+| DRN-001 | Open / uncovered drain adjacent to footpath | 3 |
+| INT-006 | Side-road junction without a raised / table-top crossing | 3 |
+| BUS-002, BUS-001 | Bus stop without a crossing within 50 m; without bus bay | 2, 1 |
+| PED-021 | Footpath discontinuous (forced onto carriageway) | 2 |
+| WZ-001, WZ-002, SGN-010 | Work zone without advance warning; open trench without barricade; no pedestrian diversion sign | 2, 1, 2 |
+| PED-007, PED-008, INT-001, PED-033 | Signalised junction without pedestrian signal, without zebra, without stop line; no countdown | 1 each |
+| PED-013, PRK-003 | Two-wheeler riding on the footpath; vehicle parked on the footpath | 1, 1 |
+| PED-004, PED-010, RSH-004, SGN-007 | Pedestrians on carriageway; no guardrail at conflict point; stray animals; damaged sign | 1-2 each |
+
+What changed between the first real-footage pass (v0.2) and v0.3, from re-reading every finding:
+
+* Attribute findings were predicate dumps ("where = footpath (required == footpath)"); they now read as sentences.
+* Lateral clear-zone offsets (RSH-001) and street-light spacing (LGT-006) fired from a footpath camera; both are now
+  drive-only and reported as *not assessed - needs a drive survey* on walks (5 findings removed).
+* "No sign within 200 m upstream" was asserted where the walk had only 50 m of footage; the finding now states the
+  unseen length and caps confidence at 0.55 (tag `window_beyond_survey`; 4 findings affected).
+* Adjacent paver defects 1-3 m apart were separate lines; they merge into one run with the evidence of each
+  (18 lines fewer across the five walks, no information lost).
+* Debris on the footpath was reported under the carriageway rule in one walk; it is now PED-034 (footpath).
+* A single photo without the vision pass scored 100 / 5 stars; the summary is now *not rated* below 20 assessed rules
+  or 20 % coverage.
+
+Known limits on this footage: chainage is from assumed walking speed (no GPS), so positions are good to about 10 %
+of distance walked; footpath widths come from the vision checklist (0.1 m resolution) not from geometry; night was not
+surveyed; the carriageway side was seen only obliquely, so carriageway potholes (PAV-001) are under-counted.

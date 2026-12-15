@@ -68,8 +68,9 @@ def render_frame_overlay(frame_path: str, items: Sequence[Dict], out_path: str, 
             x1, y1, x2, y2 = int(b.x1), int(b.y1), int(b.x2), int(b.y2)
             cv2.rectangle(img, (x1, y1), (x2, y2), col, max(2, int(3 * s)))
             cx, cy = x1 + r, y1 + r
-        else:   # segment-level finding: badge in the left margin, stacked
-            cx, cy = r + 8, int(h * 0.45) + len(placed) * (2 * r + 6)
+        else:   # no box in this frame (segment-level, or a vision-pass note without coordinates): badges in a row under the header
+            k = sum(1 for p in placed if p[1] == int(34 * s) + 6 + 2 * r)
+            cx, cy = r + 8 + k * (2 * r + 8), int(34 * s) + 6 + 2 * r
         # avoid stacking badges on top of each other
         while any(abs(cx - px) < 2 * r and abs(cy - py) < 2 * r for px, py in placed):
             cy += 2 * r + 4
@@ -84,7 +85,13 @@ def render_frame_overlay(frame_path: str, items: Sequence[Dict], out_path: str, 
     # legend panel (bottom)
     lines = []
     for it in items:
-        txt = f"{it['n']}  {it['finding_id']}  {it['title']}  [{it['severity'].upper()}]" + ("" if it.get("bbox") is not None else "  (whole segment)")
+        if it.get("bbox") is not None:
+            loc = ""
+        elif it.get("is_segment"):
+            loc = "  (whole segment)"
+        else:
+            loc = f"  (no box - at Ch. {it['chainage_m']:.0f} m{', ' + it['side'] if it.get('side') else ''})" if it.get("chainage_m") is not None else "  (no box)"
+        txt = f"{it['n']}  {it['finding_id']}  {it['title']}  [{it['severity'].upper()}]{loc}"
         lines.extend(textwrap.wrap(txt, width=int(70 / s * 1.0)) or [txt])
     max_lines = 9
     extra = 0
@@ -122,8 +129,13 @@ def side_by_side(original_path: str, annotated_path: str, out_path: str, target_
     if s > 1:
         img = cv2.resize(img, (target_w, int(img.shape[0] / s)), interpolation=cv2.INTER_AREA)
     sc = img.shape[1] / 1800.0
-    _put_text(img, "ORIGINAL", (10, int(26 * sc) + 4), 0.7 * sc, (255, 255, 255), 2, bg=(20, 24, 31))
-    _put_text(img, "WHAT THE AUDITOR FLAGGED", (img.shape[1] // 2 + 16, int(26 * sc) + 4), 0.7 * sc, (255, 255, 255), 2, bg=(20, 24, 31))
+    # labels go in their own strip above the images so they never hide the frame header or a badge
+    strip_h = int(40 * sc) + 8
+    strip = np.full((strip_h, img.shape[1], 3), 255, np.uint8)
+    cv2.rectangle(strip, (0, 0), (img.shape[1], strip_h), (20, 24, 31), -1)
+    _put_text(strip, "ORIGINAL", (10, int(28 * sc) + 2), 0.75 * sc, (255, 255, 255), 2)
+    _put_text(strip, "WHAT THE AUDITOR FLAGGED  (numbers = legend below = register IDs)", (img.shape[1] // 2 + 16, int(28 * sc) + 2), 0.75 * sc, (255, 255, 255), 2)
+    img = np.vstack([strip, img])
     cv2.imwrite(out_path, img, [cv2.IMWRITE_JPEG_QUALITY, 86])
     return out_path
 
@@ -154,7 +166,9 @@ def build_evidence_gallery(report: AuditReport, out_dir: str, max_frames: int = 
         src = fr.path if fr else (lst[0][1].evidence[0].frame_path if lst[0][1].evidence else None)
         if not src or not os.path.exists(src):
             continue
-        items = [{"n": n, "bbox": f.evidence[0].bbox, "title": f.title, "finding_id": f.finding_id, "severity": f.severity.value} for n, f in lst]
+        items = [{"n": n, "bbox": f.evidence[0].bbox, "title": f.title, "finding_id": f.finding_id, "severity": f.severity.value,
+                  "chainage_m": f.chainage_m, "side": f.side, "is_segment": f.chainage_end_m is not None and f.evidence[0].bbox is None and f.side is None}
+                 for n, f in lst]
         ch = fr.chainage_m if fr and fr.chainage_m is not None else lst[0][1].chainage_m
         header = f"Frame {fi}  t={fr.t:.0f}s  Ch. {ch:.0f} m   {len(lst)} finding(s)" if fr else f"Ch. {ch:.0f} m"
         ann = render_frame_overlay(src, items, os.path.join(gdir, f"frame_{fi:06d}_annotated.jpg"), header, ctx_by_frame.get(fi, []))

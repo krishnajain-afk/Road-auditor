@@ -59,3 +59,27 @@
   (`--vlm`, needs an API key) or a segmentation model; otherwise they are reported as not assessed.
 * The tool does not replace the certified auditor's judgement, the crash-data review or the authority's design
   responsibility under MV (Amendment) Act 2019 s.198A.
+
+## 6. Footpath walks (Right to Walk surveys)
+
+Record with smart glasses or a phone held at eye level, walking at a normal pace along the footpath, camera tilted
+10-15 degrees down so the footpath surface, kerb and the near carriageway edge are all in frame. Run the audit with
+`--mode walk --camera-height <eye level, e.g. 1.55>`. The tool then measures the footpath under the camera, reports
+footpath defects as footpath defects, and marks carriageway-only rules *not assessed - needs a drive survey*.
+
+What the walk audit reports, and which rule: clear width below 1.8 m (PED-001), obstruction and its kind (PED-012,
+PRK-003 for parked vehicles, ENC-001 for hawkers), broken or sunken surface (PED-011), footpath ending without a kerb
+ramp (PED-015), kerb ramp too steep or not flush (PED-016/017), missing or broken tactile paving (PED-018/019),
+discontinuity (PED-021), open drains and gratings (DRN-001/002/003), trench without barricade (WZ-002) or diversion
+(SGN-010), side road without a crossing (INT-006), signal without pedestrian phase / zebra (PED-007/008), bus stop
+without crossing (BUS-002), pedestrians forced onto the carriageway (PED-004), night lighting (LGT-005).
+
+Walk the stretch **both sides**, and after dark once, because each walk only sees the footpath under the camera.
+
+## 7. Reading the annotated photos
+
+Each evidence picture is a pair. Left is the original frame. Right is the same frame with every finding in it boxed and
+badged with a number; the legend at the bottom gives, for each number, the finding ID, title and severity colour
+(red critical, orange high, amber medium, green low). Thin blue boxes are reference assets the auditor used (a zebra,
+a signal, a hump), not problems. A badge with no box, placed under the header, is a finding the vision pass reported
+for this frame without exact coordinates, or a whole-segment finding; its chainage is in the legend.

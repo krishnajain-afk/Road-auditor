@@ -236,6 +236,7 @@ class RuleEngine:
             except Exception as e:  # never let one rule kill the audit
                 log.exception("rule %s failed", rule["id"])
                 fs, status, detail = [], "not_assessed", f"engine error: {e}"
+            fs = self._merge_near(fs, float(rule.get("merge_within_m", 3.0)))
             findings.extend(fs)
             compliance.append(ComplianceItem(rule_id=rule["id"], category=rule["category"], title=rule["title"],
                                              standard_ref=rule["standard_ref"], status=status, detail=detail, n_findings=len(fs)))
@@ -346,12 +347,42 @@ class RuleEngine:
                 continue
             assessed += 1
             if _cmp(val, chk["op"], thr, float(chk.get("tolerance", 0.0))):
-                note = f" - {a.attributes['note']}" if a.attributes.get("note") else ""
-                obs = f"{chk['attr'].replace('_', ' ')} = {val} (required {chk['op']} {thr}) at Ch. {a.chainage_m:.0f} m{note}"
+                obs = self._attr_phrase(a, chk["attr"], val, chk["op"], thr)
                 fs.append(self._mk_finding(rule, rm, a.chainage_m, obs, asset=a, conf=min(a.confidence, 0.8)))
         if assessed == 0:
             return [], "not_assessed", f"attribute {chk['attr']} not measurable from media"
         return fs, ("non_compliant" if fs else "compliant"), f"{len(fs)}/{assessed} non-compliant"
+
+
+    # human-readable phrasing of attribute checks (the register is read by engineers and citizens, not by the engine)
+    _ATTR_WORDS = {
+        "where": "located on the", "kind": "type", "condition": "condition", "countdown": "countdown timer", "working": "working",
+        "marked": "marked", "signed": "signed", "barricaded": "barricaded", "covered": "covered", "flush": "flush with surface",
+        "lateral_offset_m": "lateral offset from carriageway edge", "mounting_height_m": "mounting height", "residual_clear_width_m": "clear width left",
+        "slope_ratio": "ramp slope", "speed_limit_kmph": "posted limit", "text": "legend",
+    }
+    _ASSET_WORDS = {"pothole": "surface defect (pothole / broken or sunken pavers)", "debris": "debris / construction material",
+                    "footpath_obstruction": "footpath obstruction", "sign_unknown": "sign"}
+
+    def _attr_phrase(self, a: Asset, attr: str, val, op: str, thr) -> str:
+        name = self._ASSET_WORDS.get(a.asset.value, a.asset.value.replace("_", " "))
+        side = f", {a.side}" if a.side and a.side != "centre" else ""
+        note = f" - {a.attributes['note']}" if a.attributes.get("note") else ""
+        word = self._ATTR_WORDS.get(attr, attr.replace("_", " "))
+        if isinstance(val, bool):
+            state = word if val else f"no {word}"
+            return f"{name} at Ch. {a.chainage_m:.0f} m{side}: {state}{note}"
+        if attr == "where":
+            return f"{name} at Ch. {a.chainage_m:.0f} m{side}, {word} {val}{note}"
+        if isinstance(val, (int, float)):
+            unit = " m" if attr.endswith("_m") else (" km/h" if "kmph" in attr else "")
+            if isinstance(thr, (list, tuple)):
+                lim = f"outside {thr[0]:g}-{thr[-1]:g}{unit}" if op in ("not_in", "outside", "not_between") else f"required within {thr[0]:g}-{thr[-1]:g}{unit}"
+            else:
+                lim = {"<": "minimum", "<=": "minimum", ">": "maximum", ">=": "maximum"}.get(op, "required") + f" {thr:g}{unit}"
+            return f"{name} at Ch. {a.chainage_m:.0f} m{side}: {word} {val:g}{unit} ({lim}){note}"
+        v = str(val).replace("_", " ")
+        return f"{name} at Ch. {a.chainage_m:.0f} m{side}: {word} {v}{note}"
 
     def _chk_asset_presence(self, rule, chk, rm, assets_by):
         if rm.length_m < chk.get("min_length_m", 0):
@@ -401,7 +432,18 @@ class RuleEngine:
                 need_all = ", ".join(r.replace("_", " ") for r in missing_all)
                 what = " and ".join(x for x in (need, need_all) if x)
                 obs = f"{a.asset.value.replace('_', ' ')} at Ch. {a.chainage_m:.0f} m without {what} within {chk.get('upstream_m', 50)} m upstream / {chk.get('downstream_m', 0)} m downstream"
-                fs.append(self._mk_finding(rule, rm, a.chainage_m, obs, asset=a, conf=min(0.75, a.confidence * 0.9), extra_tags=["needs_field_verification"]))
+                conf = min(0.75, a.confidence * 0.9)
+                tags = ["needs_field_verification"]
+                if lo < -1.0 or hi > rm.length_m + 1.0:
+                    unseen = []
+                    if lo < -1.0:
+                        unseen.append(f"{-lo:.0f} m before the survey start")
+                    if hi > rm.length_m + 1.0:
+                        unseen.append(f"{hi - rm.length_m:.0f} m beyond the survey end")
+                    obs += " (search window not fully surveyed: " + " and ".join(unseen) + " not seen - confirm on site)"
+                    conf = min(conf, 0.55)
+                    tags.append("window_beyond_survey")
+                fs.append(self._mk_finding(rule, rm, a.chainage_m, obs, asset=a, conf=conf, extra_tags=tags))
         if assessed == 0:
             return [], ("not_applicable" if "requires_metric" in chk else "not_assessed"), "pre-condition not met at any instance"
         return fs, ("non_compliant" if fs else "compliant"), f"{len(fs)}/{assessed} lacking"
@@ -553,6 +595,40 @@ class RuleEngine:
             if s.start_m <= ch <= s.end_m:
                 return s
         return rm.segments[-1] if rm.segments else None
+
+    @staticmethod
+    def _merge_near(fs: List[Finding], within_m: float) -> List[Finding]:
+        """Point findings of one rule within `within_m` of each other are one defect seen from several
+        frames (a broken paver run, a tree pit), so they become one finding spanning the run, with the evidence of each."""
+        if within_m <= 0 or len(fs) < 2:
+            return fs
+        pts = sorted((f for f in fs if f.chainage_end_m is None), key=lambda f: f.chainage_m)
+        out = [f for f in fs if f.chainage_end_m is not None]
+        groups: List[List[Finding]] = []
+        for f in pts:
+            g = groups[-1] if groups else None
+            if g and f.chainage_m - g[-1].chainage_m <= within_m:   # side is not compared: a 1.5 m footpath has no meaningful left / right for a defect run
+                g.append(f)
+            else:
+                groups.append([f])
+        for g in groups:
+            if len(g) == 1:
+                out.append(g[0]); continue
+            best = max(g, key=lambda f: (f.confidence, f.risk_score))
+            best.chainage_end_m = g[-1].chainage_m if g[-1].chainage_m - g[0].chainage_m >= 1.0 else None
+            best.chainage_m = g[0].chainage_m
+            notes = [f.observed for f in g if f is not best]
+            best.observed = (f"{best.observed} | {len(g)} instances between Ch. {g[0].chainage_m:.0f} and {g[-1].chainage_m:.0f} m"
+                             + (" - " + "; ".join(n.split(" - ", 1)[1] for n in notes if " - " in n)[:300] if any(" - " in n for n in notes) else ""))
+            seen = {(e.frame_index) for e in best.evidence}
+            for f in g:
+                for e in f.evidence:
+                    if e.frame_index not in seen and len(best.evidence) < 4:
+                        best.evidence.append(e); seen.add(e.frame_index)
+            best.risk_score = max(f.risk_score for f in g)
+            best.confidence = max(f.confidence for f in g)
+            out.append(best)
+        return out
 
     @staticmethod
     def _merge_adjacent(fs: List[Finding]) -> List[Finding]:

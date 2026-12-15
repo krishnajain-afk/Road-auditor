@@ -28,7 +28,7 @@ def main(argv=None) -> int:
     rule_meta = {}
     for p, r in reps:
         s = r["summary"]; total_len += s["length_m"]
-        rows.append((Path(p).parent.name, s["length_m"], s["overall_score"], s["n_findings"], s["n_by_severity"], s["coverage_pct"], s.get("checklist_counts", {})))
+        rows.append((Path(p).parent.name, s["length_m"], s["overall_score"] if s.get("rated", True) else "n/r", s["n_findings"], s["n_by_severity"], s["coverage_pct"], s.get("checklist_counts", {})))
         for f in r["findings"]:
             by_rule[f["rule_id"]] += 1; by_sev[f["severity"]] += 1
             rule_meta.setdefault(f["rule_id"], (f["title"], f["standard_ref"], f["recommendation"], f["severity"], f["priority"]))
