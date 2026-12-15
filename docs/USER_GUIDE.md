@@ -40,10 +40,34 @@
 
 ## 4. From draft to issued audit (recommended workflow)
 
-1. Auditor imports `audit_register.xlsx`, verifies each finding on site or from the evidence, fills *client_response*
-   (accept / modify / reject with reason) - this is the IRC:SP:88 response report.
-2. Authority assigns *action_taken* and *closure_date*; re-survey after works and re-run to confirm closure.
-3. Keep the JSON export as the machine record (every measurement, rule version and camera calibration is inside).
+Every report the software writes is stamped **DRAFT - automated screening, not yet reviewed** until a certified auditor
+has been through it. The review step is built in:
+
+1. **Open the review screen** (web app: the *Auditor review* button next to the downloads, or `/review/<job id>`), or
+   export a template for Excel: `cfi-review template outputs/<run>/audit_report.json --out review.csv`.
+2. **Decide every line** with the photo pair open: *accept* (a real deficiency, correctly described), *modify* (real,
+   but change the severity, likelihood, wording, recommendation or agency) or *reject* (not a deficiency, duplicate,
+   temporary). Write one line of reason for anything rejected or modified. **Add** what the software missed, picking
+   a rule from the catalogue so the clause and recommendation fill in, or with your own title.
+3. **Submit** (or `cfi-review apply audit_report.json review.csv --reviewer "Name, certificate no." --organisation CFI`).
+   The tool re-scores the audit from what you kept, recomputes the compliance matrix and the IRC:SP:88 roll-up, and
+   regenerates every output. The reports now carry *Reviewed register (revision n), signed off by ... on ...*, each
+   finding carries its review status and your note, rejected findings stay listed in a separate table for the audit
+   trail, and the automated draft is kept as `audit_report.draft.json`. A second review creates revision 2.
+4. Authority assigns *action_taken* and *closure_date* in the Excel register; re-survey after works and re-run to
+   confirm closure. Keep the JSON export as the machine record (every measurement, rule version and camera
+   calibration is inside).
+
+## 4b. Crash records (black spots)
+
+IRC:SP:88 asks for the crash history before the site visit. Give the police / iRAD export as a CSV with `--crashes`
+(web app: the *Crash records* file box). Columns are matched by name: `lat` and `lon` (placed on the GPS track, within
+40 m) or `chainage_m`; `severity` (fatal / grievous / minor / non-injury, or the F / GI / MI / NI codes); optional `date`,
+`time` (18:00-06:00 counts as night), `killed`, `injured`, `road_user`. Say how many years the file covers with
+`--crash-years` (MoRTH criteria are per 3 years; other spans are scaled). The report then shows crash counts per segment,
+tests every 500 m window against the MoRTH black-spot thresholds (5 fatal/grievous crashes or 10 fatalities in 3 years),
+flags fatal and pedestrian crash sites against the facilities found there (rules CRS-001 to CRS-004), and checklist
+item 2 stops being "manual". Without a crash file these rules are reported as not assessed.
 
 ## 5. Limits you must know
 

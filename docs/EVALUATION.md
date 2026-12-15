@@ -95,7 +95,8 @@ register reliable.
 | Potholes / cracks | classical 0.60 F1; YOLO fine-tune in progress | 85-90 % realistic for potholes > 0.3 m; 98 % only with multi-frame confirmation + auditor confirm | RDD2022-India + local footage fine-tune, GPU, 5-10 fps sampling, track-level confirmation (>= 2 frames) |
 | Footpath width / obstruction, kerb ramps, tactile, drains, trenches, encroachment | Vision checklist v2, replayed from 64 reviewed frames on five real walks (section 8); live pass needs an API key | 90 %+ with the vision pass, 98 % with human-in-loop | Independent auditor scoring of the five walks; a Vistas/IDD segmentation model for footpath width without the vision pass |
 | Night lighting | luminance proxies only | No (needs lux meter) | Pair with a calibrated luminance camera or lux logger |
-| Crash-data / black-spot context | not implemented | n/a | eDAR / iRAD import; MoRTH black-spot dossier format is specified in the research note |
+| Crash-data / black-spot context | CSV import (police / iRAD columns), placement on the track, MoRTH 500 m / 3-year test, rules CRS-001..004 | n/a (records, not perception) | Live iRAD / eDAR connection; MoRTH dossier format |
+| Auditor sign-off | Review step built: accept / modify / reject / add, re-score, re-issue with revision and audit trail | Human-in-loop is what gets any rule to 98 % | Run the review on the five Gurugram walks with a certified auditor and score precision per rule |
 
 So: the tool is already at or above the 98 % bar for *what a camera can see geometrically* in controlled conditions, and
 reports everything else as not assessed rather than guessing. Reaching 98 % end-to-end on real Indian roads requires the

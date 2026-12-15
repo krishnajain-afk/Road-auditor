@@ -388,6 +388,22 @@ class Finding(BaseModel):
     confidence: float = 0.5
     evidence: List[Evidence] = Field(default_factory=list)
     tags: List[str] = Field(default_factory=list)
+    review_status: str = "auto"            # auto | accepted | modified | added  (rejected findings leave the register)
+    reviewer_note: str = ""
+
+
+class ReviewMeta(BaseModel):
+    """Who signed off the register and what they changed. A report without one is a DRAFT."""
+    reviewer: str
+    organisation: str = ""
+    date: str = ""
+    revision: int = 1
+    n_accepted: int = 0
+    n_modified: int = 0
+    n_rejected: int = 0
+    n_added: int = 0
+    rejected: List[Dict[str, Any]] = Field(default_factory=list)   # finding_id, title, chainage_m, note - kept for the audit trail
+    note: str = ""
 
 
 class ComplianceItem(BaseModel):
@@ -446,3 +462,5 @@ class AuditReport(BaseModel):
     limitations: List[str] = Field(default_factory=list)
     outputs: Dict[str, str] = Field(default_factory=dict)   # kind -> path
     gallery: List[Dict[str, Any]] = Field(default_factory=list)   # annotated evidence walk-through (frames with findings)
+    status: str = "draft"                                   # draft (automated, unreviewed) | reviewed (signed off by an auditor)
+    review: Optional[ReviewMeta] = None

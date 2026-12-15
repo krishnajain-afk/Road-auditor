@@ -1,0 +1,103 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Auditor review - CFI Road Auditor</title>
+<style>
+:root{--ink:#14181f;--muted:#5d6675;--line:#dfe3ea;--brand:#0b5fff;--bg:#f6f8fb;--card:#fff;--crit:#b3261e;--high:#d9480f;--med:#b58100;--low:#2f7d32;--info:#607d8b}
+*{box-sizing:border-box}body{margin:0;font-family:Inter,Segoe UI,Arial,sans-serif;background:var(--bg);color:var(--ink);line-height:1.45;font-size:14px}
+header{background:#101828;color:#fff;padding:14px 20px;position:sticky;top:0;z-index:5;display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+header h1{margin:0;font-size:17px}header .sub{color:#b9c2d0;font-size:12.5px}header .sp{flex:1}
+.tally{display:flex;gap:10px;font-size:12.5px}.tally b{display:block;font-size:16px}.tally div{background:#1b2333;border-radius:8px;padding:6px 10px;text-align:center}
+main{max-width:1180px;margin:18px auto;padding:0 14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:12px}
+.f{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:14px}
+.f img{width:100%;border-radius:8px;border:1px solid var(--line);background:#eee}
+.sev{display:inline-block;padding:2px 8px;border-radius:12px;color:#fff;font-size:11px;font-weight:600;text-transform:uppercase}
+.sev.critical{background:var(--crit)}.sev.high{background:var(--high)}.sev.medium{background:var(--med)}.sev.low{background:var(--low)}.sev.info{background:var(--info)}
+.id{font-family:ui-monospace,Menlo,monospace;font-size:12px;color:var(--muted)}
+.dec{display:flex;gap:6px;margin:10px 0 6px;flex-wrap:wrap}
+.dec label{border:1px solid var(--line);border-radius:8px;padding:7px 12px;cursor:pointer;font-weight:600;font-size:13px;background:#fff}
+.dec input{display:none}.dec input:checked+span{color:#fff}
+.dec label:has(input[value=accepted]:checked){background:var(--low);border-color:var(--low)}
+.dec label:has(input[value=modified]:checked){background:#1d3f8a;border-color:#1d3f8a}
+.dec label:has(input[value=rejected]:checked){background:var(--crit);border-color:var(--crit)}
+.dec label:has(input:checked) span{color:#fff}
+textarea,input[type=text],select,input[type=number]{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font:inherit;font-size:13px}
+textarea{min-height:54px;resize:vertical}
+.mod{display:none;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}.mod.on{display:grid}.mod label{font-size:11.5px;color:var(--muted)}
+.meta{color:var(--muted);font-size:12.5px}.small{font-size:12px}
+.sticky{position:sticky;bottom:0;background:#fff;border-top:1px solid var(--line);padding:12px 16px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;z-index:5}
+button{background:var(--brand);color:#fff;border:0;border-radius:8px;padding:10px 16px;font-size:14px;font-weight:600;cursor:pointer}
+button.sec{background:#fff;color:var(--brand);border:1px solid var(--brand)}
+.hint{font-size:12px;color:var(--muted)}.status{font-family:ui-monospace,Menlo,monospace;font-size:12.5px;white-space:pre-wrap}
+.add{border:1px dashed var(--brand);background:#f3f7ff}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.chip{display:inline-block;background:#e8eef9;color:#1d3f8a;border-radius:4px;padding:1px 6px;font-size:11px;margin-left:6px}
+@media(max-width:800px){.f{grid-template-columns:1fr}.row2{grid-template-columns:1fr}}
+</style></head><body>
+<header><div><h1 id="t">Auditor review</h1><div class="sub" id="sub">loading...</div></div><div class="sp"></div>
+<div class="tally"><div><b id="na">0</b>accepted</div><div><b id="nm">0</b>modified</div><div><b id="nr">0</b>rejected</div><div><b id="nd">0</b>added</div></div></header>
+<main>
+<div class="card"><b>How this works.</b> <span class="meta">Every line below was produced by the software from the footage. Open the photo pair, decide
+<b>accept</b> (it is a real deficiency as described), <b>modify</b> (real, but the severity, wording or recommendation needs changing), or <b>reject</b>
+(not a deficiency, duplicate, or temporary) and write one line of reason for anything you reject or modify. Add what the software missed at the bottom.
+Submitting re-scores the audit and regenerates the PDF, Excel, GIS and CAD outputs with your name and date on them (IRC:SP:88-2019 Cl. 2.4).</span></div>
+<div class="card"><div class="row2"><div><label class="small">Reviewer (certified RSA auditor) *</label><input type="text" id="rv" placeholder="Name, certificate no."></div>
+<div><label class="small">Organisation</label><input type="text" id="org" placeholder="e.g. Crashfree India"></div></div>
+<label class="small" style="margin-top:8px;display:block">Review note (site visit date, scope, anything the reader must know)</label><textarea id="note"></textarea></div>
+<div id="list"></div>
+<div class="card add"><b>Add a finding the software missed</b> <span class="hint">(pick a rule from the catalogue so the standard, requirement and recommendation fill in, or write your own title)</span>
+<div id="adds"></div><button class="sec" type="button" onclick="addRow()">+ Add finding</button></div>
+</main>
+<div class="sticky"><button type="button" onclick="submitReview()">Submit review and regenerate reports</button><button class="sec" type="button" onclick="downloadJson()">Download review JSON</button>
+<span class="status" id="st"></span><span class="hint" id="links"></span></div>
+<script>
+const jobId=location.pathname.split('/').pop();let D=null;
+const q=s=>document.querySelector(s);
+function esc(x){return String(x==null?'':x).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
+async function load(){const r=await fetch('/api/audits/'+jobId+'/review');if(!r.ok){q('#sub').textContent='Error: '+r.status+' '+await r.text();return}
+D=await r.json();q('#t').textContent='Auditor review - '+D.title;
+q('#sub').textContent=D.report_id+' - '+D.findings.length+' automated findings'+(D.status==='reviewed'?' - already reviewed (revision '+D.review_meta.revision+' by '+D.review_meta.reviewer+'); submitting again creates revision '+(D.review_meta.revision+1):' - DRAFT');
+q('#rv').value=D.review.reviewer||'';q('#org').value=D.review.organisation||'';q('#note').value=D.review.note||'';
+const L=q('#list');L.innerHTML='';
+for(const f of D.findings){const d=D.review.decisions[f.finding_id]||{status:'accepted',note:''};const st=d.status||'accepted';
+const img=f.pair_url||f.crop_url;
+L.insertAdjacentHTML('beforeend',`<div class="card" data-id="${esc(f.finding_id)}"><div class="f"><div>${img?`<a href="${img}" target="_blank"><img loading="lazy" src="${img}" alt="evidence"></a>`:'<div class="meta">no photo evidence (segment-level finding)</div>'}</div>
+<div><span class="sev ${f.severity}">${f.severity}</span> <span class="id">${esc(f.finding_id)}</span> <span class="id">${esc(f.rule_id)}</span>${f.review_status!=='auto'?`<span class="chip">${f.review_status} in rev. ${D.review_meta?D.review_meta.revision:''}</span>`:''}
+<div style="font-weight:600;margin-top:4px">${esc(f.title)}</div><div class="small" style="margin:4px 0">${esc(f.observed)}</div>
+<div class="meta">Ch. ${Math.round(f.chainage_m)} m${f.side?' ('+esc(f.side)+')':''} - ${esc(f.likelihood)} x ${esc(f.severity)} = risk ${f.risk_score} - software confidence ${Math.round(f.confidence*100)}%<br>${esc(f.standard_ref)}</div>
+<div class="small" style="margin-top:4px"><b>Recommends:</b> ${esc(f.recommendation)} <i>(${esc(f.responsible_agency)})</i></div>
+<div class="dec">${['accepted','modified','rejected'].map(s=>`<label><input type="radio" name="d-${esc(f.finding_id)}" value="${s}" ${s===st?'checked':''} onchange="onDec(this)"><span>${s[0].toUpperCase()+s.slice(1)}</span></label>`).join('')}</div>
+<textarea class="note" placeholder="Reason / note (required for reject and modify)">${esc(d.note||'')}</textarea>
+<div class="mod ${st==='modified'?'on':''}"><div><label>Severity</label><select class="m-severity">${['','critical','high','medium','low','info'].map(v=>`<option value="${v}" ${(d.severity||'')===v?'selected':''}>${v||'(keep '+f.severity+')'}</option>`).join('')}</select></div>
+<div><label>Likelihood</label><select class="m-likelihood">${['','frequent','probable','occasional','improbable'].map(v=>`<option value="${v}" ${(d.likelihood||'')===v?'selected':''}>${v||'(keep '+f.likelihood+')'}</option>`).join('')}</select></div>
+<div><label>Observed (rewrite)</label><input type="text" class="m-observed" value="${esc(d.observed||'')}" placeholder="what you saw on site"></div>
+<div><label>Responsible agency</label><input type="text" class="m-responsible_agency" value="${esc(d.responsible_agency||'')}" placeholder="${esc(f.responsible_agency)}"></div>
+<div style="grid-column:1/-1"><label>Recommendation (rewrite)</label><input type="text" class="m-recommendation" value="${esc(d.recommendation||'')}"></div></div></div></div></div>`)}
+for(const a of (D.review.added||[]))addRow(a);tally()}
+function onDec(el){const c=el.closest('.card');c.querySelector('.mod').classList.toggle('on',el.value==='modified');tally()}
+function tally(){const v=s=>document.querySelectorAll(`input[value=${s}]:checked`).length;q('#na').textContent=v('accepted');q('#nm').textContent=v('modified');q('#nr').textContent=v('rejected');q('#nd').textContent=document.querySelectorAll('#adds .card').length}
+function addRow(a={}){const opts=D.rules.map(r=>`<option value="${r.id}" ${a.rule_id===r.id?'selected':''}>${r.id} - ${esc(r.title)}</option>`).join('');
+q('#adds').insertAdjacentHTML('beforeend',`<div class="card"><div class="row2"><div><label class="small">Rule from catalogue</label><select class="a-rule"><option value="">(none - free text)</option>${opts}</select></div>
+<div><label class="small">Title (if no rule)</label><input type="text" class="a-title" value="${esc(a.title||'')}"></div>
+<div><label class="small">Chainage (m) *</label><input type="number" class="a-ch" value="${a.chainage_m??''}"></div><div><label class="small">Side</label><select class="a-side"><option value="">-</option><option>left</option><option>right</option><option>centre</option></select></div>
+<div><label class="small">Severity</label><select class="a-sev"><option value="">(rule default)</option><option>critical</option><option>high</option><option>medium</option><option>low</option></select></div>
+<div><label class="small">Likelihood</label><select class="a-lik"><option value="">(rule default)</option><option>frequent</option><option>probable</option><option>occasional</option><option>improbable</option></select></div></div>
+<label class="small" style="display:block;margin-top:6px">What you observed *</label><input type="text" class="a-obs" value="${esc(a.observed||'')}">
+<label class="small" style="display:block;margin-top:6px">Recommendation (optional, else the rule's)</label><input type="text" class="a-rec" value="${esc(a.recommendation||'')}">
+<label class="small" style="display:block;margin-top:6px">Note</label><input type="text" class="a-note" value="${esc(a.note||'')}">
+<button class="sec" type="button" style="margin-top:8px" onclick="this.closest('.card').remove();tally()">Remove</button></div>`);tally()}
+function collect(){const decisions={};for(const c of document.querySelectorAll('#list .card')){const id=c.dataset.id;const st=c.querySelector('input[type=radio]:checked').value;const d={status:st,note:c.querySelector('.note').value.trim()};
+if(st==='modified'){for(const k of ['severity','likelihood','observed','responsible_agency','recommendation']){const v=c.querySelector('.m-'+k).value.trim();if(v)d[k]=v}}decisions[id]=d}
+const added=[];for(const c of document.querySelectorAll('#adds .card')){const a={rule_id:c.querySelector('.a-rule').value||undefined,title:c.querySelector('.a-title').value.trim()||undefined,chainage_m:parseFloat(c.querySelector('.a-ch').value),side:c.querySelector('.a-side').value||undefined,severity:c.querySelector('.a-sev').value||undefined,likelihood:c.querySelector('.a-lik').value||undefined,observed:c.querySelector('.a-obs').value.trim(),recommendation:c.querySelector('.a-rec').value.trim()||undefined,note:c.querySelector('.a-note').value.trim()};
+if(!isNaN(a.chainage_m))added.push(a)}
+return {report_id:D.report_id,reviewer:q('#rv').value.trim(),organisation:q('#org').value.trim(),note:q('#note').value.trim(),date:new Date().toISOString().slice(0,10),decisions,added}}
+function downloadJson(){const b=new Blob([JSON.stringify(collect(),null,1)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='review_'+jobId+'.json';a.click()}
+async function submitReview(){const rv=collect();if(!rv.reviewer){alert('Reviewer name is required');q('#rv').focus();return}
+const missing=Object.entries(rv.decisions).filter(([k,d])=>d.status!=='accepted'&&!d.note).map(([k])=>k);if(missing.length&&!confirm(missing.length+' rejected/modified finding(s) have no reason written. Submit anyway?'))return;
+q('#st').textContent='Submitting...';const r=await fetch('/api/audits/'+jobId+'/review',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(rv)});
+const j=await r.json();if(!r.ok){q('#st').textContent='Error: '+(j.detail||JSON.stringify(j));return}poll()}
+async function poll(){const r=await fetch('/api/audits/'+jobId);const j=await r.json();if(j.status==='reviewing'){q('#st').textContent='Re-scoring and regenerating reports...';setTimeout(poll,2500);return}
+if(j.review_error){q('#st').textContent='Failed: '+j.review_error;return}
+q('#st').textContent='Done. Revision '+(j.review?j.review.revision:'?')+' - '+j.summary.n_findings+' findings'+(j.summary.rated===false?'':', score '+j.summary.overall_score);
+q('#links').innerHTML=['html','pdf','xlsx','csv'].map(k=>`<a href="/api/audits/${jobId}/download/${k}" target="_blank" style="margin-left:8px">${k.toUpperCase()}</a>`).join('')}
+load();
+</script></body></html>

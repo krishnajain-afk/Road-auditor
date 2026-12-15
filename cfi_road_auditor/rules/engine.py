@@ -30,7 +30,7 @@ CATEGORY_CODE = {
     "pavement": "PAV", "cross_section": "XS", "markings": "MRK", "pedestrian": "PED", "signs": "SGN",
     "traffic_calming": "TC", "intersection": "INT", "lighting": "LGT", "roadside": "RSH", "parking": "PRK",
     "encroachment": "ENC", "public_transport": "BUS", "work_zone": "WZ", "speed": "SPD", "cyclists": "NMT",
-    "drainage": "DRN", "general": "GEN",
+    "drainage": "DRN", "crash_history": "CRS", "general": "GEN",
 }
 STATUTORY_SPEED = {  # MoRTH S.O.1522(E) 2018, M1 vehicles; urban classes use design-speed based limits (conservative)
     RoadClass.EXPRESSWAY: 120, RoadClass.NATIONAL_HIGHWAY: 100, RoadClass.STATE_HIGHWAY: 100,
@@ -38,6 +38,13 @@ STATUTORY_SPEED = {  # MoRTH S.O.1522(E) 2018, M1 vehicles; urban classes use de
     RoadClass.URBAN_ARTERIAL: 70, RoadClass.URBAN_SUB_ARTERIAL: 60, RoadClass.URBAN_COLLECTOR: 50, RoadClass.URBAN_LOCAL: 30,
 }
 CHECKLIST_FILE = RULES_FILE.parent / "irc_sp88_checklist.yaml"
+# metrics that come from records, not from the camera: the observation names the record, not the variable
+_METRIC_PHRASES = {
+    "crashes_fg_500m_3yr": ("fatal / grievous crashes in the 500 m window centred on the segment, scaled to 3 years", "MoRTH black-spot threshold"),
+    "fatalities_500m_3yr": ("fatalities in the 500 m window centred on the segment, scaled to 3 years", "MoRTH black-spot threshold"),
+    "crashes_fatal": ("fatal crash(es) recorded in the segment", ""),
+    "crashes_pedestrian": ("pedestrian crash(es) recorded in the segment", ""),
+}
 ASSET_VALUES = {a.value for a in AssetType}
 
 
@@ -505,8 +512,14 @@ class RuleEngine:
                 continue
             assessed += 1
             if _cmp(val, chk["op"], thr, float(chk.get("tolerance", 0.0))):
-                obs = f"{chk['metric'].replace('_', ' ')} = {val:.2f} in segment {seg.segment_id} (Ch. {seg.start_m:.0f}-{seg.end_m:.0f} m); limit {chk['op']} {thr}"
-                fs.append(self._mk_finding(rule, rm, seg.start_m, obs, seg=seg, conf=0.55, end=seg.end_m))
+                if chk["metric"] in _METRIC_PHRASES:
+                    what, limit = _METRIC_PHRASES[chk["metric"]]
+                    obs = f"{val:g} {what} at Ch. {seg.start_m:.0f}-{seg.end_m:.0f} m" + (f" ({limit} {thr:g})" if limit else "")
+                    conf = 0.9
+                else:
+                    obs = f"{chk['metric'].replace('_', ' ')} = {val:.2f} in segment {seg.segment_id} (Ch. {seg.start_m:.0f}-{seg.end_m:.0f} m); limit {chk['op']} {thr}"
+                    conf = 0.55
+                fs.append(self._mk_finding(rule, rm, seg.start_m, obs, seg=seg, conf=conf, end=seg.end_m))
         if assessed == 0:
             if gated_by_count:
                 return [], "compliant", f"{gated_by_count} segment(s) already have '{chk['requires_count_zero']}'"
@@ -567,8 +580,14 @@ class RuleEngine:
             assessed += 1
             if _cmp(val, chk["op"], thr):
                 w = chk.get("window_m", 150)
-                if not any(seg.start_m - w <= b.chainage_m <= seg.end_m for b in pool):
-                    fs.append(self._mk_finding(rule, rm, seg.start_m, f"curve radius ~{val:.0f} m (min {thr:.0f} m for {rm.design_speed_kmph:.0f} km/h) in {seg.segment_id} with no warning sign/chevron within {w} m", seg=seg, conf=0.5, end=seg.end_m, extra_tags=["needs_field_verification"]))
+                if not any(seg.start_m - w <= b.chainage_m <= seg.end_m + w for b in pool):
+                    if chk["metric"] == "curve_radius_m":
+                        obs = f"curve radius ~{val:.0f} m (min {thr:.0f} m for {rm.design_speed_kmph:.0f} km/h) in {seg.segment_id} with no warning sign/chevron within {w} m"
+                    else:
+                        obs = (f"{chk['metric'].replace('_', ' ')} = {val:g} in {seg.segment_id} (Ch. {seg.start_m:.0f}-{seg.end_m:.0f} m) "
+                               f"with no {' / '.join(r.replace('_', ' ') for r in chk['requires'])} within {w} m")
+                    fs.append(self._mk_finding(rule, rm, seg.start_m, obs, seg=seg, conf=0.5 if chk["metric"] == "curve_radius_m" else 0.7, end=seg.end_m,
+                                               extra_tags=["needs_field_verification"] if chk["metric"] == "curve_radius_m" else []))
         if assessed == 0:
             return [], "not_assessed", "no GPS-derived curvature"
         fs = self._merge_adjacent(fs)

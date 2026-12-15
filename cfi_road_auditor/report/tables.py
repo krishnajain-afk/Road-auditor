@@ -8,7 +8,8 @@ from ..scoring.risk import PRIORITY_LABEL
 
 F_COLS = ["finding_id", "rule_id", "category", "title", "chainage_m", "chainage_end_m", "lat", "lon", "side", "severity",
           "likelihood", "risk_score", "priority", "standard_ref", "requirement", "observed", "recommendation",
-          "responsible_agency", "road_users_affected", "confidence", "tags", "evidence_frame", "client_response", "action_taken", "closure_date"]
+          "responsible_agency", "road_users_affected", "confidence", "tags", "evidence_frame", "review_status", "reviewer_note",
+          "client_response", "action_taken", "closure_date"]
 
 
 def _row(f):
@@ -16,7 +17,7 @@ def _row(f):
             f.geo.lat if f.geo else "", f.geo.lon if f.geo else "", f.side or "", f.severity.value, f.likelihood.value, f.risk_score,
             PRIORITY_LABEL[f.priority], f.standard_ref, f.requirement, f.observed, f.recommendation, f.responsible_agency,
             ", ".join(f.road_users_affected), round(f.confidence, 2), ", ".join(f.tags),
-            (f.evidence[0].crop_path or f.evidence[0].frame_path) if f.evidence else "", "", "", ""]
+            (f.evidence[0].crop_path or f.evidence[0].frame_path) if f.evidence else "", f.review_status, f.reviewer_note, "", "", ""]
 
 
 def write_csv(report: AuditReport, path: str) -> str:
@@ -60,7 +61,10 @@ def write_xlsx(report: AuditReport, path: str) -> str:
         ws6.append([c.n, c.section, c.section_title, c.question, c.status, c.n_findings, ", ".join(c.rules), c.detail, ""])
     ws5 = wb.create_sheet("Summary")
     sm = report.summary
-    for k, v in (("report_id", report.report_id), ("title", report.title), ("generated_at", report.generated_at), ("overall_score", sm.overall_score),
+    rv = report.review
+    for k, v in (("report_id", report.report_id), ("title", report.title), ("generated_at", report.generated_at),
+                 ("status", "DRAFT - automated, not yet reviewed by an auditor" if report.status != "reviewed" else f"reviewed by {rv.reviewer} ({rv.organisation}) on {rv.date}, revision {rv.revision}"),
+                 ("overall_score", sm.overall_score),
                  ("star_rating", sm.star_rating), ("n_findings", sm.n_findings), ("length_m", sm.length_m), ("coverage_pct", sm.coverage_pct)):
         ws5.append([k, v])
     for w in wb.worksheets:

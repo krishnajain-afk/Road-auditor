@@ -204,6 +204,13 @@ def audit(media_path: str, cfg: AuditConfig, track_path: Optional[str] = None, c
     rm = build_road_model(media, frames, track, cam, detections, assets, frame_metrics, moving, cfg.road_class, cfg.terrain,
                           cfg.design_speed_kmph, cfg.posted_speed_kmph, cfg.sampling.segment_length_m, ctx)
     _promote_vlm_metrics(rm)
+    crash_info = None
+    if (context or {}).get("crashes_path"):
+        from .ingest.crashes import attach_crashes, load_crashes
+        recs = load_crashes(str(context["crashes_path"]))
+        crash_info = attach_crashes(rm, recs, period_years=float((context or {}).get("crash_period_years") or 3.0),
+                                    source=os.path.basename(str(context["crashes_path"])))
+        log.info("crash records: %d loaded, %d placed on the surveyed length, black-spot segments %s", crash_info["n_records"], crash_info["n_placed"], crash_info["black_spot_segments"])
     # 5. rules + scoring
     engine = RuleEngine()
     findings, compliance = engine.evaluate(rm)
@@ -230,7 +237,16 @@ def audit(media_path: str, cfg: AuditConfig, track_path: Optional[str] = None, c
         "runtime_s": round(time.time() - t0, 1),
         "tool": f"CFI Road Auditor v{__version__}",
     }
+    if crash_info:
+        methodology["crash_data"] = (f"{crash_info['n_records']} crash records from {crash_info['source']} ({crash_info['from']} to {crash_info['to']}, "
+                                     f"scaled to a 3-year period from {crash_info['period_years']:g} years): {crash_info['n_placed']} placed on the surveyed length "
+                                     f"({crash_info['fatal']} fatal, {crash_info['grievous']} grievous, {crash_info['fatalities']} killed, {crash_info['pedestrian']} pedestrian), "
+                                     f"{crash_info['n_unplaced']} outside it; MoRTH black-spot test per 500 m window")
     limitations = _limitations(rm, cam, names, vlm_used, len(track))
+    if not crash_info:
+        limitations.append("No crash records were supplied (--crashes): black-spot criteria and crash-history items (IRC:SP:88 checklist item 2) are not assessed.")
+    elif crash_info["n_placed"] < crash_info["n_records"] and len(track) < 2:
+        limitations.append("Crash records with coordinates could not be placed because the survey has no GPS track; give chainage_m in the CSV or record a GPX track.")
     if cfg.survey_mode == "walk":
         limitations.insert(1, "Walking survey: the camera is on the footpath, so carriageway geometry (lane width, markings, curve radius) is not measured; the surface width under the camera is reported as footpath width and surface defects as footpath defects. Carriageway-side items are assessed only where the camera sees them.")
         methodology["survey_mode"] = "walk (eye-level camera on the footpath)"

@@ -6,7 +6,7 @@ sections:
   title: Road function, classification and general
   items:
   - {n: 1, q: "Is the road's actual use (traffic mix, speeds, pedestrian activity, land use) consistent with its design class and posted speed?", rules: [SPD-001, PED-004, XS-005]}
-  - {n: 2, q: "Have crash records / black spots been reviewed and visited on site? Are previous audit recommendations implemented?", rules: [], manual: true}
+  - {n: 2, q: "Have crash records / black spots been reviewed and visited on site? Are previous audit recommendations implemented?", rules: [CRS-001, CRS-002, CRS-003, CRS-004], manual: true}
   - {n: 3, q: "Is the route consistent (no abrupt changes in standard, width, surface type)?", rules: [XS-001, XS-002]}
   - {n: 4, q: "Are stray animals / cattle an observed hazard?", rules: [RSH-004]}
 - id: "5.2"

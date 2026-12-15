@@ -92,9 +92,10 @@ single-page web UI at `/`.
   segmentation model (Mapillary Vistas / IDD classes) - weights are not pip-installable in restricted networks, see the
   CV research note for mirrors and licences.
 * Night audits infer lighting from image luminance, not lux; retro-reflectivity needs a retroreflectometer.
-* No crash-data (eDAR/iRAD) fusion yet; the report spec in the research notes defines the black-spot dossier format.
-* Production: GPU inference, 5-10 fps sampling, multi-object tracking, both-direction merge, auditor review UI with
-  accept/modify/reject per finding (IRC:SP:88 response report), PostGIS storage, authority dashboards.
+* Crash data: CSV import only (`ingest/crashes.py`); no live iRAD / eDAR connection, and black-spot dossiers are a report section, not the MoRTH dossier format.
+* Production: GPU inference, 5-10 fps sampling, multi-object tracking, both-direction merge, logins and per-authority
+  storage (PostGIS), dashboards. The auditor review step exists (`review.py`, section 13) but runs on a single process
+  with no user accounts.
 
 ## 12. Additions in v0.3 (Right to Walk release)
 
@@ -143,3 +144,33 @@ size = risk) opens the HTML and PDF.
 `evidence/<finding>.jpg`, `evidence/frames/frame_*_annotated.jpg` and `_pair.jpg`, `evidence/chainage_strip.png`,
 `frames/` (re-usable with `--reuse-frames`). `cfi-batch` audits many files and writes `batch_index.md`;
 `python -m cfi_road_auditor.corridor` merges reports into a corridor summary.
+
+## 13. Additions in v0.4 (review, crash records, fonts)
+
+### Auditor review (`review.py`, `api/static/review.html`)
+`Finding.review_status` (auto / accepted / modified / added) and `reviewer_note`; `AuditReport.status` (draft / reviewed)
+and `AuditReport.review: ReviewMeta` (reviewer, organisation, date, revision, counts, the rejected findings with reasons).
+`apply_review(report, review)` is pure: it deep-copies the report, applies the decisions (overrides limited to severity,
+likelihood, observed, title, recommendation, agency, chainage, side; risk re-derived from the matrix), drops rejected
+findings into `review.rejected`, builds added findings from a catalogue rule or free text (ids continue the
+`CFI-RSA-<km>+<mmm>-<CAT>-<nn>` series), rewrites the compliance matrix (a rule whose findings were all rejected becomes
+compliant with the reason; a rule with added findings becomes non-compliant), re-runs the IRC:SP:88 roll-up and
+`summarise`, and bumps the revision. `review_and_write` keeps `audit_report.draft.json` the first time and regenerates
+every output. CLI `cfi-review template | apply` (JSON or the CSV template); API `GET/POST /api/audits/{id}/review` and
+the `/review/{id}` page, which shows each finding with its photo pair, three decision buttons, a note, the modify fields
+and an "add finding" block, then polls the job until the reports are re-issued. Every output states DRAFT or the sign-off.
+
+### Crash records (`ingest/crashes.py`, rules CRS-001..004)
+`load_crashes` reads a CSV with flexible column names (position by lat/lon or chainage, severity words or codes,
+killed/injured counts, victim type, date and time). `attach_crashes` places lat/lon records on the GPS track (nearest
+point within 40 m, else unplaced), then writes per-segment metrics `crashes_total / fatal / grievous / pedestrian / night`,
+`fatalities`, and the MoRTH window metrics `crashes_fg_500m_3yr` and `fatalities_500m_3yr` (500 m centred on the segment,
+scaled from the file's period to 3 years), plus `context.crash_data` for the report. The CRS rules are ordinary
+`segment_metric` / `segment_requires_asset` checks, so they are "not assessed" when no file is given; checklist item 2
+maps to them. Observations for record-based metrics are phrased from `_METRIC_PHRASES`, not as variable names.
+
+### PDF fonts (`report/pdf.py`)
+DejaVu Sans (shipped with matplotlib, or the system copy, or `CFI_PDF_FONT_DIR`) replaces Helvetica so that >=, the
+rupee sign, degree and diacritics print; Devanagari needs complex-text shaping that reportlab lacks, so Hindi text is
+for the HTML report (print it to PDF from a browser).
+

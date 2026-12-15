@@ -16,12 +16,12 @@ bus stops, crossings at side roads and signals, school zones, lighting at night.
 | New to the project, non-technical | [docs/OVERVIEW.md](docs/OVERVIEW.md) (plain language, 5 minutes) |
 | Setting it up on a laptop or a server | [docs/SETUP.md](docs/SETUP.md) |
 | An auditor / engineer reading the output | [docs/USER_GUIDE.md](docs/USER_GUIDE.md) |
-| Checking which rule says what | [docs/RULES.md](docs/RULES.md) (all 109 rules with clause, agency, checklist item) |
+| Checking which rule says what | [docs/RULES.md](docs/RULES.md) (all 113 rules with clause, agency, checklist item) |
 | A developer | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), then the code map below |
 | Asking "how accurate is it?" | [docs/EVALUATION.md](docs/EVALUATION.md) |
 | Looking for the standards research | [docs/research/](docs/research/) |
 
-> **Status (Dec 2026): v0.3.** End-to-end pipeline, 109 rules, two survey modes (drive / walk), trained pothole
+> **Status (Dec 2026): v0.3.** End-to-end pipeline, 113 rules, two survey modes (drive / walk), auditor review step, crash-record import, trained pothole
 > detector, vision checklist pass, annotated evidence, 32 automated tests, validated on a synthetic ground-truth harness
 > and on five real Gurugram footpath walks. It is a **screening and drafting tool for a certified Road Safety Auditor**.
 > It does not replace the site visit, the crash-data review and the professional sign-off that IRC:SP:88 requires.
@@ -38,9 +38,9 @@ bus stops, crossings at side roads and signals, school zones, lighting at night.
    semantic items: footpath width and continuity, kerb ramps and slopes, tactile paving, obstructions and their kind,
    bollard spacing, drains, trenches, bus shelters, property accesses, land use, work zones.
 4. **Builds a road model**: assets with chainage, side, size and confidence; 50 m segments with metrics and flags.
-5. **Applies 109 rules** from 42 Indian references (IRC:35, 67, 103, 86, 73, 99, 93, 38, 82, 119, 11, 80, SP:12, SP:32,
+5. **Applies 113 rules** from 43 Indian references (IRC:35, 67, 103, 86, 73, 99, 93, 38, 82, 119, 11, 80, SP:12, SP:32,
    SP:41, SP:42, SP:50, SP:55, SP:84, SP:88, IS 1944, MoRTH S.O.1522(E), MV Act 2019 s.198A, Harmonised Guidelines for
-   Universal Accessibility 2021, RPwD Act 2016, Street Vendors Act 2014). Every rule is a YAML entry with the clause,
+   Universal Accessibility 2021, RPwD Act 2016, Street Vendors Act 2014, MoRTH black-spot protocol 2015). Every rule is a YAML entry with the clause,
    threshold, severity, users affected, recommendation and agency. Checks that the media cannot support are reported
    **not assessed**, never passed.
 6. **Scores and prioritises** with the IRC:SP:88 / Austroads 4x4 matrix (risk 16 / 10 / 5 / 2 → Essential / Highly
@@ -63,7 +63,7 @@ bus stops, crossings at side roads and signals, school zones, lighting at night.
 git clone https://github.com/krishnajain-afk/Road-auditor.git && cd Road-auditor
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[ml,api,vlm,dev]"
-python -m pytest -q tests                                            # 34 tests
+python -m pytest -q tests                                            # 41 tests
 
 # footpath walk (smart glasses), replaying reviewed vision checklists shipped in the repo
 cfi-audit walk.MOV --mode walk --vlm-cache data/reviews/survey1 --road-class urban_arterial \
@@ -74,6 +74,13 @@ cfi-audit drive.mp4 --track drive.gpx --road-class urban_arterial --posted-speed
           --out outputs/drive_demo
 
 uvicorn cfi_road_auditor.api.app:app --port 8000                     # web upload UI at http://localhost:8000
+
+# the register is a DRAFT until an auditor reviews it: export a template, decide each line in Excel, apply, re-issue
+cfi-review template outputs/walk_demo/audit_report.json --out review.csv
+cfi-review apply outputs/walk_demo/audit_report.json review.csv --reviewer "A. Sharma" --organisation CFI
+
+# drive survey with GPS and the police crash records of the stretch (MoRTH black-spot test per 500 m)
+cfi-audit drive.mp4 --track drive.gpx --crashes crashes.csv --crash-years 3 --road-class state_highway --out outputs/drive_demo
 ```
 
 Full setup, hosting and recording guidance: [docs/SETUP.md](docs/SETUP.md).
@@ -97,14 +104,16 @@ cfi_road_auditor/
   perception/ yolo.py classical.py fusion.py      detectors and the chainage-level fusion into assets
   vlm/ claude_vision.py                           vision checklist schema v2, prompt, JSON → assets and metrics
   roadmodel.py                                    50 m segments, metrics, confidences, flags
-  rules/ engine.py data/irc_rules.yaml            rule engine v2 and the 109-rule base; IRC:SP:88 checklist mapping
+  rules/ engine.py data/irc_rules.yaml            rule engine v2 and the 113-rule base; IRC:SP:88 checklist mapping
+  review.py                                       auditor review: accept / modify / reject / add, re-score, regenerate (cfi-review)
+  ingest/crashes.py                               crash-record CSV -> per-segment counts and MoRTH black-spot windows
   scoring/risk.py                                 4x4 risk matrix, priorities, score and star bands
   report/ builder.py visuals.py pdf.py tables.py geo.py dxf.py templates/   all exports
   eval/ synth.py synth_video.py harness.py        synthetic ground truth and the accuracy harness
 data/models/ cfi_damage.pt cfi_signs.pt           trained detectors (see EVALUATION.md)
 data/reviews/<video>/frame_*.json                 reviewed vision checklists for the five Gurugram walks
 scripts/ gen_rule_catalogue.py make_review_fixtures.py train_detectors.sh
-tests/                                            34 tests (rules, perception, VLM conversion, reports)
+tests/                                            41 tests (rules, perception, VLM conversion, reports, review, crash records)
 ```
 
 ## Extending it

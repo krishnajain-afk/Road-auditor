@@ -35,7 +35,7 @@ can tell at a glance *what* was flagged and *where*.
 
 ## How it decides something is a problem
 
-The tool holds **109 written rules**. Each rule is a sentence from an Indian standard turned into a check, for example:
+The tool holds **113 written rules**. Each rule is a sentence from an Indian standard turned into a check, for example:
 
 - "Footpath clear width shall be at least 1.8 m" (IRC:103-2012) → measured from the picture.
 - "Every crossing needs a kerb ramp no steeper than 1 in 12" (IRC:103 / Harmonised Guidelines 2021) → checked by the
@@ -45,6 +45,13 @@ The tool holds **109 written rules**. Each rule is a sentence from an Indian sta
 Every finding carries the rule's reference, so an engineer can look it up and disagree if they wish. Severity and
 priority follow the method in IRC:SP:88-2019, the Indian road safety audit manual: *Essential / Highly desirable /
 Desirable / Optional*.
+
+## Who signs it
+
+The software writes a **draft**. A certified road safety auditor opens the review screen, looks at each finding with
+its photo, and accepts, changes or rejects it, writing why. They add what the camera missed. The report is then
+re-issued with their name, date and the list of what they rejected, so an engineer reading it later knows which lines
+a person stood behind. Until that happens, every page says DRAFT.
 
 ## What it is honest about
 
@@ -59,7 +66,7 @@ Desirable / Optional*.
 ## What it cannot do yet
 
 - Measure lighting in lux, retro-reflectivity of signs, or skid resistance (instruments needed).
-- Count crashes: black-spot data from iRAD/eDAR is not yet linked.
+- Fetch crash data itself: you give it the police / iRAD export as a spreadsheet and it does the black-spot test; there is no live link.
 - Replace a night walk: night footage is analysed, but a night visit is still part of a full audit.
 
 ## Where it has been used

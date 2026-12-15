@@ -15,6 +15,8 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="cfi-audit", description="CFI Road Auditor - automated Road Safety Audit for Indian roads")
     ap.add_argument("media", help="video or image file")
     ap.add_argument("--track", help="GPS track (gpx/csv/srt/nmea/json)")
+    ap.add_argument("--crashes", help="crash records CSV (lat/lon or chainage_m, severity, killed, road_user) for black-spot checks")
+    ap.add_argument("--crash-years", type=float, default=3.0, help="years covered by the crash CSV (MoRTH criteria are per 3 years)")
     ap.add_argument("--out", default="outputs/audit", help="output directory")
     ap.add_argument("--road-class", default="urban_arterial", choices=[r.value for r in RoadClass])
     ap.add_argument("--terrain", default="plain", choices=[t.value for t in Terrain])
@@ -54,6 +56,9 @@ def main(argv=None) -> int:
     ctx = {"location": a.location}
     if a.assumed_speed is not None:
         ctx["assumed_speed_kmph"] = a.assumed_speed
+    if a.crashes:
+        ctx["crashes_path"] = a.crashes
+        ctx["crash_period_years"] = a.crash_years
     rep = audit(a.media, cfg, a.track, context=ctx)
     s = rep.summary
     print(json.dumps({"report_id": rep.report_id, "score": s.overall_score, "stars": s.star_rating, "findings": s.n_findings,

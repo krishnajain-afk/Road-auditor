@@ -12,7 +12,7 @@ pip install -e ".[ml,api,vlm,dev]"
 # public COCO weights (optional but recommended):
 mkdir -p data/models && cd data/models
 curl -LO https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov8s.pt && cd ../..
-python -m pytest -q tests                                     # 34 tests, ~1 minute
+python -m pytest -q tests                                     # 41 tests, ~1 minute
 ```
 
 The trained pothole (`cfi_damage.pt`) and Indian sign (`cfi_signs.pt`) detectors ship in `data/models/`.
@@ -76,7 +76,7 @@ Open `http://localhost:8000`, upload, choose *Walk* or *Drive*, download the for
 
 ## Keeping it current
 
-- Rules live in `cfi_road_auditor/rules/data/irc_rules.yaml` (109 rules) and the IRC:SP:88 mapping in
+- Rules live in `cfi_road_auditor/rules/data/irc_rules.yaml` (113 rules) and the IRC:SP:88 mapping in
   `irc_sp88_checklist.yaml`. `python scripts/gen_rule_catalogue.py` regenerates `docs/RULES.md`.
 - Detector retraining: `scripts/train_detectors.sh` (put labelled images under `data/datasets/`).
 - Accuracy gate: `python -m cfi_road_auditor.eval.harness --n 60 --known-height` before every release (numbers in

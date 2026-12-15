@@ -27,14 +27,45 @@ def _p(txt, st):
     return Paragraph(_esc(txt), st)
 
 
-def _pm(parts, st):
-    """Paragraph from (text, bold) parts joined with line breaks; text is escaped, markup is ours."""
-    html = "<br/>".join(f"<b>{_esc(t)}</b>" if b else _esc(t) for t, b in parts)
+def _pm(parts, st, sep: str = ""):
+    """Paragraph from (text, bold) parts (inline by default, `sep="<br/>"` for one per line); text is escaped, markup is ours."""
+    html = sep.join(f"<b>{_esc(t)}</b>" if b else _esc(t) for t, b in parts)
     return Paragraph(html, st)
 
 
 
 rl_config.useA85 = 0
+
+_FONT = {"regular": "Helvetica", "bold": "Helvetica-Bold"}
+
+
+def _register_fonts() -> None:
+    """Helvetica (the reportlab default) has no glyphs for >=, the rupee sign, degree, multiplication or Indian names with
+    diacritics; they print as black boxes. DejaVu Sans covers them and ships with matplotlib, which the auditor already
+    depends on. Devanagari needs complex-text shaping that reportlab does not do: Hindi text stays in the HTML report."""
+    if _FONT["regular"] != "Helvetica":
+        return
+    candidates = [os.environ.get("CFI_PDF_FONT_DIR", "")]
+    try:
+        import matplotlib
+        candidates.append(os.path.join(os.path.dirname(matplotlib.__file__), "mpl-data", "fonts", "ttf"))
+    except Exception:
+        pass
+    candidates += ["/usr/share/fonts/truetype/dejavu", "/usr/share/fonts/dejavu", "/Library/Fonts", "C:/Windows/Fonts"]
+    for d in candidates:
+        reg, bold = os.path.join(d, "DejaVuSans.ttf"), os.path.join(d, "DejaVuSans-Bold.ttf")
+        if d and os.path.exists(reg) and os.path.exists(bold):
+            try:
+                from reportlab.pdfbase import pdfmetrics
+                from reportlab.pdfbase.ttfonts import TTFont
+                from reportlab.lib.fonts import addMapping
+                pdfmetrics.registerFont(TTFont("CFISans", reg)); pdfmetrics.registerFont(TTFont("CFISans-Bold", bold))
+                addMapping("CFISans", 0, 0, "CFISans"); addMapping("CFISans", 1, 0, "CFISans-Bold")
+                addMapping("CFISans", 0, 1, "CFISans"); addMapping("CFISans", 1, 1, "CFISans-Bold")
+                _FONT.update(regular="CFISans", bold="CFISans-Bold")
+                return
+            except Exception:   # pragma: no cover - fall back to Helvetica
+                continue
 
 
 def _pdf_sized(path: str, max_w: int = 1100, quality: int = 72) -> str:
@@ -53,14 +84,28 @@ def _pdf_sized(path: str, max_w: int = 1100, quality: int = 72) -> str:
         return path
 
 def write_pdf(report: AuditReport, path: str) -> str:
+    _register_fonts()
     ss = getSampleStyleSheet()
-    small = ParagraphStyle("small", parent=ss["BodyText"], fontSize=7.5, leading=9.5, alignment=TA_LEFT)
-    body = ParagraphStyle("body", parent=ss["BodyText"], fontSize=9, leading=12)
-    h1, h2, h3 = ss["Title"], ss["Heading2"], ss["Heading3"]
+    small = ParagraphStyle("small", parent=ss["BodyText"], fontSize=7.5, leading=9.5, alignment=TA_LEFT, fontName=_FONT["regular"])
+    body = ParagraphStyle("body", parent=ss["BodyText"], fontSize=9, leading=12, fontName=_FONT["regular"])
+    h1 = ParagraphStyle("h1", parent=ss["Title"], fontName=_FONT["bold"])
+    h2 = ParagraphStyle("h2", parent=ss["Heading2"], fontName=_FONT["bold"])
+    h3 = ParagraphStyle("h3", parent=ss["Heading3"], fontName=_FONT["bold"])
     doc = SimpleDocTemplate(path, pagesize=A4, leftMargin=14 * mm, rightMargin=14 * mm, topMargin=14 * mm, bottomMargin=14 * mm,
                             title=report.title, author="CFI Road Auditor")
     rm, s = report.road_model, report.summary
     el = [_p(report.title, h1), _p(f"Report {report.report_id} | {report.generated_at} | CFI Road Auditor v{report.tool_version} | Stage-5 RSA per IRC:SP:88-2019", small), Spacer(1, 6)]
+    if report.status == "reviewed" and report.review:
+        rv = report.review
+        el.append(_pm([(f"Reviewed register (revision {rv.revision}). ", True),
+                       (f"Signed off by {rv.reviewer}" + (f", {rv.organisation}" if rv.organisation else "") +
+                        f" on {rv.date}: {rv.n_accepted} accepted, {rv.n_modified} modified, {rv.n_rejected} rejected, {rv.n_added} added on site." +
+                        (f" {rv.note}" if rv.note else ""), False)], body))
+    else:
+        el.append(_pm([("DRAFT - automated screening, not yet reviewed. ", True),
+                       ("A certified Road Safety Auditor must accept, modify or reject each finding (IRC:SP:88-2019 Cl. 2.4) before this register "
+                        "is issued to the road owning agency.", False)], body))
+    el.append(Spacer(1, 4))
     el.append(_p("1. Executive summary", h2))
     if s.rated:
         kp = [["Safety score", f"{s.overall_score}/100"], ["Indicative star band", "*" * s.star_rating + f" ({s.star_rating}/5, not an official iRAP rating)"]]
@@ -114,6 +159,8 @@ def write_pdf(report: AuditReport, path: str) -> str:
         rows = [[_p("Standard", small), _p(f.standard_ref, small)], [_p("Requirement", small), _p(f.requirement, small)], [_p("Observed", small), _p(f.observed, small)],
                 [_p("Recommendation", small), _p(f.recommendation, small)], [_p("Agency / priority", small), _p(f"{f.responsible_agency} / {PRIORITY_LABEL[f.priority]}", small)],
                 [_p("Confidence / tags", small), _p(f"{f.confidence:.0%} / {', '.join(f.tags)}", small)]]
+        if f.review_status != "auto":
+            rows.append([_p("Auditor review", small), _p(f"{f.review_status}" + (f" - {f.reviewer_note}" if f.reviewer_note else ""), small)])
         t = Table(rows, colWidths=[32 * mm, 148 * mm]); t.setStyle(TableStyle([("GRID", (0, 0), (-1, -1), 0.3, colors.grey), ("VALIGN", (0, 0), (-1, -1), "TOP")]))
         el.append(t)
         if f.evidence and f.evidence[0].crop_path and os.path.exists(f.evidence[0].crop_path):

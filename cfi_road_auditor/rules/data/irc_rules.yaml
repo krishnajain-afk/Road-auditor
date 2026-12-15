@@ -1843,3 +1843,56 @@ rules:
   recommendation: Add Type IV/XI reflective bands to bollards and rail ends; paint refuge/kerb noses black-yellow (KB-06); object markers (MK-27).
   agency: ULB
   confidence: medium
+
+# ============================================================ CRASH HISTORY (needs a crash-record CSV: --crashes)
+- id: CRS-001
+  category: crash_history
+  title: Black spot - 5 or more fatal / grievous crashes in 500 m over 3 years
+  standard_ref: "MoRTH black-spot protocol (2015, OM RW/NH-29011/4/2015; 500 m stretch, 3 calendar years); IRC:SP:88-2019 Cl. 5 & Checklist item 2 (crash data review)"
+  requirement: "A stretch of about 500 m with 5 or more crashes involving fatalities or grievous injuries in the last 3 years is a black spot and must be rectified under the MoRTH protocol (short-term measures within the year, long-term through the DPR)."
+  check: {type: segment_metric, metric: crashes_fg_500m_3yr, op: ">=", threshold: 5}
+  severity: critical
+  likelihood: frequent
+  users: [all]
+  recommendation: "Treat as a black spot: joint site inspection (PWD / Police / RTO), crash-pattern diagnosis by collision type, short-term measures (signs, markings, speed management, crossing protection) within the year, long-term rectification in the DPR; monitor crashes for 3 years after."
+  agency: "Road owning agency / District Road Safety Committee"
+  confidence: high
+  merge_within_m: 600
+- id: CRS-002
+  category: crash_history
+  title: Black spot - 10 or more fatalities in 500 m over 3 years
+  standard_ref: "MoRTH black-spot protocol (2015; alternative criterion: 10 fatalities in 3 years in 500 m); IRC:SP:88-2019 Checklist item 2"
+  requirement: "A stretch of about 500 m with 10 or more fatalities in the last 3 years is a black spot irrespective of crash count."
+  check: {type: segment_metric, metric: fatalities_500m_3yr, op: ">=", threshold: 10}
+  severity: critical
+  likelihood: frequent
+  users: [all]
+  recommendation: "As CRS-001; fatality clusters normally call for speed management (enforcement + calming) and protected crossings before geometric works."
+  agency: "Road owning agency / District Road Safety Committee"
+  confidence: high
+  merge_within_m: 600
+- id: CRS-003
+  category: crash_history
+  title: Fatal crash recorded in segment - site-specific investigation
+  standard_ref: "IRC:SP:88-2019 Cl. 5 (crash history informs the audit) & Checklist item 2; MV (Amendment) Act 2019 s.135 (accident investigation schemes)"
+  requirement: "Every fatal crash site on the audited length is inspected and the deficiencies that contributed are recorded against the crash."
+  check: {type: segment_metric, metric: crashes_fatal, op: ">=", threshold: 1}
+  severity: high
+  likelihood: probable
+  users: [all]
+  recommendation: "Walk the segment with the FIR / iRAD sketch; cross-check the automated findings in this segment against the collision type (pedestrian, head-on, rear-end, night) and raise the priority of the matching countermeasures."
+  agency: "Road owning agency / Police"
+  confidence: high
+- id: CRS-004
+  category: crash_history
+  title: Pedestrian crash recorded in segment without a protected crossing
+  standard_ref: "IRC:103-2012 Cl. 7 (crossings where pedestrians are hit); IRC:SP:88-2019 Checklist items 2 & 42"
+  requirement: "Where pedestrians have been struck, a crossing facility (zebra with refuge, signal or raised crossing) is provided within the segment."
+  check: {type: segment_requires_asset, metric: crashes_pedestrian, op: ">=", threshold: 1, requires: [zebra_crossing, speed_table, traffic_signal, pedestrian_signal, refuge_island], window_m: 100}
+  severity: critical
+  likelihood: probable
+  users: [pedestrians]
+  recommendation: "Provide a raised or signalised crossing at the desire line with refuge and lighting; add pedestrian-crossing signs (IRC:67) and a speed table on the approach."
+  agency: "Road owning agency / Traffic Police"
+  confidence: medium
+

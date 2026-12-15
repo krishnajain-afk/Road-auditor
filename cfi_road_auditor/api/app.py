@@ -24,7 +24,7 @@ from ..schemas import RoadClass, Terrain
 JOBS_DIR = Path(os.environ.get("CFI_JOBS_DIR", "outputs/jobs"))
 JOBS_DIR.mkdir(parents=True, exist_ok=True)
 STATIC = Path(__file__).parent / "static"
-app = FastAPI(title="CFI Road Auditor", version="0.1.0", description="Automated Road Safety Audit for Indian roads (IRC/MoRTH)")
+app = FastAPI(title="CFI Road Auditor", version="0.4.0", description="Automated Road Safety Audit for Indian roads (IRC/MoRTH)")
 _jobs: Dict[str, Dict] = {}
 _lock = threading.Lock()
 _executor = ThreadPoolExecutor(max_workers=int(os.environ.get("CFI_WORKERS", "1")))   # audits are CPU-bound: serialise by default
@@ -59,6 +59,7 @@ def index():
 
 @app.post("/api/audits")
 def create_audit(background: BackgroundTasks, media: UploadFile = File(...), track: Optional[UploadFile] = File(None),
+                       crashes: Optional[UploadFile] = File(None), crash_years: float = Form(3.0),
                        road_class: str = Form("urban_arterial"), terrain: str = Form("plain"), title: str = Form("Road Safety Audit"),
                        location: str = Form(""), design_speed: Optional[float] = Form(None), posted_speed: Optional[float] = Form(None),
                        camera_height: float = Form(1.3), camera_pitch: float = Form(2.0), hfov: float = Form(70.0),
@@ -91,6 +92,11 @@ def create_audit(background: BackgroundTasks, media: UploadFile = File(...), tra
         tp = jd / ("track" + Path(track.filename).suffix.lower())
         with open(tp, "wb") as f:
             shutil.copyfileobj(track.file, f)
+    cp = None
+    if crashes is not None and crashes.filename:
+        cp = jd / "crashes.csv"
+        with open(cp, "wb") as f:
+            shutil.copyfileobj(crashes.file, f)
     cfg = AuditConfig(survey_mode=survey_mode if survey_mode in ("drive", "walk") else "drive",
                       road_class=rc, terrain=tr, design_speed_kmph=design_speed, posted_speed_kmph=posted_speed,
                       perception=PerceptionConfig(use_vlm=use_vlm),
@@ -102,6 +108,9 @@ def create_audit(background: BackgroundTasks, media: UploadFile = File(...), tra
     ctx = {"location": location}
     if assumed_speed is not None:
         ctx["assumed_speed_kmph"] = assumed_speed
+    if cp is not None:
+        ctx["crashes_path"] = str(cp)
+        ctx["crash_period_years"] = crash_years
     _executor.submit(_run_job, job_id, str(mp), str(tp) if tp else None, cfg, ctx)
     return {"job_id": job_id, "status": "queued"}
 
@@ -153,6 +162,103 @@ def evidence(job_id: str, name: str):
     if not p.is_relative_to(base) or not p.is_file():
         raise HTTPException(404)
     return FileResponse(p)
+
+
+# ------------------------------------------------------------------ auditor review
+def _report_path(job_id: str) -> Path:
+    p = JOBS_DIR / job_id / "report" / "audit_report.json"
+    if not p.exists():
+        raise HTTPException(404, "report not ready")
+    return p
+
+
+@app.get("/review/{job_id}", response_class=HTMLResponse)
+def review_page(job_id: str):
+    _check_job_id(job_id)
+    return (STATIC / "review.html").read_text(encoding="utf-8")
+
+
+@app.get("/api/audits/{job_id}/review")
+def get_review(job_id: str):
+    """Findings with their evidence URLs plus the current review (the saved one, or a fresh template)."""
+    from ..review import review_template
+    from ..schemas import AuditReport
+    _check_job_id(job_id)
+    p = _report_path(job_id)
+    rep = AuditReport.model_validate_json(p.read_text(encoding="utf-8"))
+    saved = JOBS_DIR / job_id / "report" / "review.json"
+    review = json.loads(saved.read_text(encoding="utf-8")) if saved.exists() else review_template(rep)
+    ev_base = (JOBS_DIR / job_id / "report" / "evidence").resolve()
+    def ev_url(path: Optional[str]) -> Optional[str]:
+        if not path:
+            return None
+        try:
+            rel = Path(path).resolve().relative_to(ev_base)
+        except ValueError:
+            # report produced elsewhere and copied into the job folder: find the file by name under evidence/
+            name = Path(path).name
+            for cand in (ev_base / name, ev_base / "frames" / name):
+                if cand.is_file():
+                    rel = cand.relative_to(ev_base); break
+            else:
+                return None
+        return f"/api/audits/{job_id}/evidence/{rel.as_posix()}"
+    findings = []
+    for f in rep.findings:
+        ev = f.evidence[0] if f.evidence else None
+        findings.append({"finding_id": f.finding_id, "rule_id": f.rule_id, "category": f.category, "title": f.title, "observed": f.observed,
+                         "chainage_m": f.chainage_m, "side": f.side, "severity": f.severity.value, "likelihood": f.likelihood.value,
+                         "risk_score": f.risk_score, "recommendation": f.recommendation, "responsible_agency": f.responsible_agency,
+                         "confidence": f.confidence, "standard_ref": f.standard_ref, "review_status": f.review_status, "reviewer_note": f.reviewer_note,
+                         "crop_url": ev_url(ev.crop_path) if ev else None, "frame_index": ev.frame_index if ev else None})
+    pairs = {g.get("frame_index"): ev_url(g.get("pair_path") or g.get("pair")) for g in rep.gallery if isinstance(g, dict)}
+    for fd in findings:
+        fd["pair_url"] = pairs.get(fd["frame_index"])
+    return {"job_id": job_id, "report_id": rep.report_id, "title": rep.title, "status": rep.status,
+            "review_meta": rep.review.model_dump() if rep.review else None, "summary": rep.summary.model_dump(),
+            "findings": findings, "review": review, "rules": [{"id": r["id"], "title": r["title"], "category": r["category"]} for r in rules()["rules"]]}
+
+
+def _run_review(job_id: str, review: Dict):
+    from ..review import review_and_write
+    with _lock:
+        _jobs[job_id]["status"] = "reviewing"
+    try:
+        rep = review_and_write(str(_report_path(job_id)), review)
+        with _lock:
+            _jobs[job_id].update(status="done", outputs=rep.outputs, summary=rep.summary.model_dump(), report_id=rep.report_id,
+                                 review=rep.review.model_dump() if rep.review else None, finished=time.time())
+    except Exception as e:  # pragma: no cover
+        with _lock:
+            _jobs[job_id].update(status="done", review_error=str(e))
+    (JOBS_DIR / job_id / "job.json").write_text(json.dumps(_jobs[job_id], default=str, indent=1))
+
+
+@app.post("/api/audits/{job_id}/review")
+def post_review(job_id: str, review: Dict):
+    """Apply an auditor's decisions and regenerate every output. Body = the review JSON (see cfi_road_auditor.review)."""
+    from ..review import ReviewError, _validate
+    from ..schemas import AuditReport
+    _check_job_id(job_id)
+    p = _report_path(job_id)
+    rep = AuditReport.model_validate_json(p.read_text(encoding="utf-8"))
+    try:
+        _validate(review, rep)
+    except (ReviewError, ValueError) as e:
+        raise HTTPException(400, str(e))
+    if not str(review.get("reviewer", "")).strip():
+        raise HTTPException(400, "reviewer name is required")
+    with _lock:
+        j = _jobs.get(job_id)
+        if j is None:
+            jp = JOBS_DIR / job_id / "job.json"
+            j = json.loads(jp.read_text()) if jp.exists() else {"job_id": job_id, "status": "done", "created": time.time()}
+            _jobs[job_id] = j
+        if j.get("status") in ("running", "reviewing", "queued"):
+            raise HTTPException(409, f"job is {j['status']}")
+        j.pop("review_error", None)
+    _executor.submit(_run_review, job_id, review)
+    return {"job_id": job_id, "status": "reviewing"}
 
 
 @app.get("/api/rules")
