@@ -67,7 +67,10 @@ STANDARDS = ["IRC:SP:88-2019 (RSA Manual)", "IRC:35-2015 (Road Markings)", "IRC:
              "IRC:86-2018 (Urban Roads Geometric Design)", "IRC:73-1980 (Rural Roads Geometric Design)", "IRC:99-2018 (Traffic Calming)",
              "IRC:93-1985 (Traffic Signals)", "IRC:38-1988 (Horizontal Curves)", "IRC:SP:41-1994 (At-grade Intersections)",
              "IRC:82-2015 (Maintenance of Bituminous Surfaces)", "IRC:119-2015 (Crash Barriers)", "IRC:SP:55-2014 (Work Zones)",
-             "IRC:80-1981 (Bus Bays)", "IRC:SP:12-2015 (Parking)", "IS 1944 (Street Lighting)", "MoRTH S.O.1522(E) 2018 (Speed limits)",
+             "IRC:80-2020 (Bus Bays)", "IRC:SP:12-2015 (Parking)", "IS 1944 (Street Lighting)", "MoRTH S.O.1522(E) 2018 (Speed limits)",
+             "IRC:SP:32-2023 (School Zones)", "IRC:11-2015 (Cycle Tracks)", "IRC:SP:50-2013 (Urban Drainage)", "IRC:SP:42-2014 (Road Drainage)",
+             "Harmonised Guidelines and Standards for Universal Accessibility in India 2021 (MoHUA)", "Rights of Persons with Disabilities Act 2016 (s.40-46)",
+             "Street Vendors (Protection of Livelihood and Regulation of Street Vending) Act 2014", "MV (Driving) Regulations 2017 (reg. 16(5), 22)",
              "MV (Amendment) Act 2019 S.198A"]
 
 
@@ -167,7 +170,7 @@ def audit(media_path: str, cfg: AuditConfig, track_path: Optional[str] = None, c
             step = max(1, len(frames) // cfg.perception.vlm_max_frames)
             picked = frames[::step][: cfg.perception.vlm_max_frames]
             for fr in picked:
-                j = vlm.assess_frame(fr, cfg.road_class.value)
+                j = vlm.assess_frame(fr, cfg.road_class.value, cfg.survey_mode)
                 if not j:
                     continue
                 vlm_used = True

@@ -112,6 +112,17 @@ class AssetType(str, Enum):
     PARKED_VEHICLE = "parked_vehicle"
     HAWKER_ENCROACHMENT = "hawker_encroachment"
     FOOTPATH_OBSTRUCTION = "footpath_obstruction"      # tree, pole, cabinet, slab, parked vehicle inside the clear width
+    # Right-to-Walk / accessibility assets (vision-pass sourced)
+    KERB_RAMP = "kerb_ramp"
+    FOOTPATH_END = "footpath_end"
+    TACTILE_PAVING = "tactile_paving"
+    DRAIN_GRATING = "drain_grating"
+    TREE_PIT_OPEN = "tree_pit_open"
+    PROPERTY_ACCESS = "property_access"
+    SIDE_ROAD_JUNCTION = "side_road_junction"
+    CYCLE_TRACK = "cycle_track"
+    SIGN_PEDESTRIAN_DIVERSION = "sign_pedestrian_diversion"
+    FOOTPATH_SLIPPERY = "footpath_slippery"
     CONSTRUCTION = "construction"
     WRONG_SIDE_VEHICLE = "wrong_side_vehicle"
     # context

@@ -33,7 +33,7 @@ DESIGN_SPEED: Dict[RoadClass, Dict[Terrain, float]] = {
 # IRC:66 / IRC:73 longitudinal friction coefficients for SSD
 _F_TABLE = [(30, 0.40), (40, 0.38), (50, 0.37), (65, 0.36), (80, 0.35), (100, 0.35), (120, 0.35)]
 # IRC:38 / IRC:73 minimum radius (m) for ruling design speed, plain/rolling e=0.07, f=0.15
-_MIN_RADIUS = {20: 15, 25: 20, 30: 30, 35: 45, 40: 60, 50: 90, 60: 130, 65: 155, 80: 230, 100: 360, 120: 520}
+_MIN_RADIUS = {20: 15, 25: 20, 30: 30, 35: 45, 40: 60, 50: 90, 60: 130, 65: 155, 80: 230, 100: 360, 120: 670}  # 120: IRC:SP:99 absolute 670 m
 
 
 def design_speed_for(rc: RoadClass, terrain: Terrain = Terrain.PLAIN) -> float:
