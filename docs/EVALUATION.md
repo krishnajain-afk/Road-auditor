@@ -205,6 +205,10 @@ What changed between the first real-footage pass (v0.2) and v0.3, from re-readin
 * Debris on the footpath was reported under the carriageway rule in one walk; it is now PED-034 (footpath).
 * A single photo without the vision pass scored 100 / 5 stars; the summary is now *not rated* below 20 assessed rules
   or 20 % coverage.
+* A red shop banner clipped at the frame edge became a 0.99 "STOP sign" because four colour-blob sightings of the same
+  board were multiplied as independent evidence. Sign assets seen only by the colour detector are now capped at 0.70
+  (0.45 when the plate touches the frame edge), so they stay below the report's "confirmed" line; a COCO "stop sign"
+  on a pedestrian's T-shirt is dropped outright (sign box inside a person box).
 
 Known limits on this footage: chainage is from assumed walking speed (no GPS), so positions are good to about 10 %
 of distance walked; footpath widths come from the vision checklist (0.1 m resolution) not from geometry; night was not

@@ -128,10 +128,36 @@ def physically_plausible(d: Detection) -> bool:
     return True
 
 
+def drop_signs_on_people(detections: Sequence[Detection], min_overlap: float = 0.7) -> List[Detection]:
+    """A logo on a T-shirt or a bag reads as a 'stop sign' to COCO detectors. A sign box that lies mostly (>= min_overlap of
+    its own area) inside a pedestrian box of the same frame is not a road sign."""
+    people: Dict[int, List] = defaultdict(list)
+    for d in detections:
+        if d.asset == AssetType.PEDESTRIAN and d.bbox is not None:
+            people[d.frame_index].append(d.bbox)
+    if not people:
+        return list(detections)
+    out = []
+    for d in detections:
+        if d.asset in SIGN_LIKE and d.bbox is not None and people.get(d.frame_index):
+            b = d.bbox
+            area = max(1.0, b.w * b.h)
+            inside = False
+            for pb in people[d.frame_index]:
+                ix = max(0.0, min(b.x2, pb.x2) - max(b.x1, pb.x1)); iy = max(0.0, min(b.y2, pb.y2) - max(b.y1, pb.y1))
+                if ix * iy / area >= min_overlap:
+                    inside = True; break
+            if inside:
+                continue
+        out.append(d)
+    return out
+
+
 def fuse(detections: Sequence[Detection], frames: Dict[int, FrameRef], cam: CameraModel, max_chainage: Optional[float] = None,
          survey_mode: str = "drive", half_widths: Optional[Dict[int, float]] = None) -> List[Asset]:
     ipm = IPM(cam)
     half_widths = half_widths or {}
+    detections = drop_signs_on_people(detections)
     by_type: Dict[AssetType, List[Detection]] = defaultdict(list)
     for d in detections:
         fr = frames.get(d.frame_index)
@@ -175,6 +201,13 @@ def fuse(detections: Sequence[Detection], frames: Dict[int, FrameRef], cam: Came
                 conf = min(0.99, conf + 0.05 * (n_frames - 1))
             if all(d.attributes.get("proxy_class") for d in cl):   # COCO proxy classes never become confident on their own
                 conf = min(conf, 0.55)
+            if atype in SIGN_LIKE and all(d.source == Source.CLASSICAL for d in cl):
+                # Colour-blob sightings of the same banner in consecutive frames are not independent evidence: a red shop
+                # board seen four times is still a red shop board. Classical-only sign clusters stay "needs confirmation".
+                conf = min(conf, 0.7)
+                b = best.bbox
+                if b is not None and (b.x1 <= 1 or b.y1 <= 1 or b.x2 >= cam.width_px - 1):
+                    conf = min(conf, 0.45)   # plate clipped at the frame edge: shape and fill are unreliable
             if survey_mode == "walk" and atype == AssetType.POTHOLE and n_frames < 2 and all(d.source != Source.VLM for d in cl):
                 conf = min(conf, 0.45)   # single-frame learned detections on paver footpaths are unvalidated (joints, shadows)
             # single low-confidence classical pothole observations are kept but flagged

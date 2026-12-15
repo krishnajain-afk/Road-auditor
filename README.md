@@ -63,7 +63,7 @@ bus stops, crossings at side roads and signals, school zones, lighting at night.
 git clone https://github.com/krishnajain-afk/Road-auditor.git && cd Road-auditor
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[ml,api,vlm,dev]"
-python -m pytest -q tests                                            # 32 tests
+python -m pytest -q tests                                            # 34 tests
 
 # footpath walk (smart glasses), replaying reviewed vision checklists shipped in the repo
 cfi-audit walk.MOV --mode walk --vlm-cache data/reviews/survey1 --road-class urban_arterial \
@@ -104,7 +104,7 @@ cfi_road_auditor/
 data/models/ cfi_damage.pt cfi_signs.pt           trained detectors (see EVALUATION.md)
 data/reviews/<video>/frame_*.json                 reviewed vision checklists for the five Gurugram walks
 scripts/ gen_rule_catalogue.py make_review_fixtures.py train_detectors.sh
-tests/                                            32 tests (rules, perception, VLM conversion, reports)
+tests/                                            34 tests (rules, perception, VLM conversion, reports)
 ```
 
 ## Extending it

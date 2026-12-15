@@ -12,7 +12,7 @@ pip install -e ".[ml,api,vlm,dev]"
 # public COCO weights (optional but recommended):
 mkdir -p data/models && cd data/models
 curl -LO https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov8s.pt && cd ../..
-python -m pytest -q tests                                     # 32 tests, ~1 minute
+python -m pytest -q tests                                     # 34 tests, ~1 minute
 ```
 
 The trained pothole (`cfi_damage.pt`) and Indian sign (`cfi_signs.pt`) detectors ship in `data/models/`.

@@ -154,7 +154,7 @@ def build_evidence_gallery(report: AuditReport, out_dir: str, max_frames: int = 
             by_frame[f.evidence[0].frame_index].append((n, f))
     ctx_by_frame: Dict[int, List[Dict]] = defaultdict(list)
     for a in rm.assets:
-        if a.asset in CONTEXT_ASSETS and a.best_frame_index is not None and a.bbox_in_best_frame is not None:
+        if a.asset in CONTEXT_ASSETS and a.confidence >= 0.6 and a.best_frame_index is not None and a.bbox_in_best_frame is not None:
             ctx_by_frame[a.best_frame_index].append({"bbox": a.bbox_in_best_frame, "label": a.asset.value.replace("_", " ")})
     gallery: List[Dict] = []
     gdir = os.path.join(out_dir, "evidence", "frames")

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 
+from reportlab import rl_config
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_LEFT
 from reportlab.lib.pagesizes import A4
@@ -33,7 +34,10 @@ def _pm(parts, st):
 
 
 
-def _pdf_sized(path: str, max_w: int = 1200, quality: int = 78) -> str:
+rl_config.useA85 = 0
+
+
+def _pdf_sized(path: str, max_w: int = 1100, quality: int = 72) -> str:
     """A print-sized copy of a large evidence image (the PDF embeds JPEGs as-is; 16 full-size pairs made a 13 MB file)."""
     try:
         import cv2
