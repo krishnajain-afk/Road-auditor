@@ -53,14 +53,18 @@ SIGN_MAP: Dict[str, AssetType] = {
 }
 
 
+import re as _re
+
+
 def _map_label(label: str, table: Dict[str, AssetType], default: AssetType) -> AssetType:
     if label in table:
         return table[label]
     low = label.lower()
-    for k, v in table.items():
-        if k.lower() in low:
-            return v
-    return default
+    best = None
+    for k, v in table.items():   # whole-word match, longest key wins ("hot dog" is not a dog, "Bus stop" is not a STOP sign)
+        if _re.search(rf"\b{_re.escape(k.lower())}\b", low) and (best is None or len(k) > len(best[0])):
+            best = (k, v)
+    return best[1] if best else default
 
 
 class YoloDetector(Detector):
@@ -75,7 +79,8 @@ class YoloDetector(Detector):
         self.conf, self.iou, self.imgsz, self.device = conf, iou, imgsz, device
         self.names = self.model.names
         self.table = {"general": COCO_MAP, "damage": RDD_MAP, "sign": SIGN_MAP}.get(role, COCO_MAP)
-        self.default = {"general": AssetType.UNKNOWN, "damage": AssetType.POTHOLE, "sign": AssetType.SIGN_UNKNOWN}.get(role, AssetType.UNKNOWN)
+        self.default = {"general": AssetType.UNKNOWN, "damage": AssetType.UNKNOWN, "sign": AssetType.SIGN_UNKNOWN}.get(role, AssetType.UNKNOWN)
+        self._warned: set = set()
         self.is_seg = getattr(self.model, "task", "") == "segment"
 
     def warmup(self) -> None:
@@ -96,8 +101,12 @@ class YoloDetector(Detector):
             cls = int(b.cls.item()); conf = float(b.conf.item())
             label = str(self.names.get(cls, cls)) if isinstance(self.names, dict) else str(self.names[cls])
             asset = _map_label(label, self.table, self.default)
-            if asset == AssetType.UNKNOWN and self.role == "general":
-                continue  # COCO classes irrelevant to road audit
+            if asset == AssetType.UNKNOWN:
+                if self.role != "general" and label not in self._warned:
+                    self._warned.add(label)
+                    import logging
+                    logging.getLogger("cfi").warning("%s: unmapped class '%s' ignored", self.name, label)
+                continue  # classes irrelevant to the audit (or unknown damage classes - never guessed as potholes)
             x1, y1, x2, y2 = [float(v) for v in b.xyxy[0].tolist()]
             poly = [(float(p[0]), float(p[1])) for p in polys[i]] if polys is not None and i < len(polys) else None
             attrs = {"model": self.name}

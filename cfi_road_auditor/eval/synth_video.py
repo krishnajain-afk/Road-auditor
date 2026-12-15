@@ -114,8 +114,13 @@ def write_video(c: Corridor, out_dir: str, name: str = "synthetic_drive") -> Dic
     # media creation time must match the GPX clock for alignment: we re-mux with ffmpeg to set creation_time
     tmp = vp + ".tmp.mp4"
     os.replace(vp, tmp)
-    os.system(f'ffmpeg -v quiet -y -i "{tmp}" -c copy -metadata creation_time="2026-11-07T06:30:00.000000Z" "{vp}"')
-    os.remove(tmp)
+    import subprocess
+    rc = subprocess.run(["ffmpeg", "-v", "quiet", "-y", "-i", tmp, "-c", "copy", "-metadata", "creation_time=2026-11-07T06:30:00.000000Z", vp],
+                        capture_output=True).returncode
+    if rc != 0 or not os.path.exists(vp):
+        os.replace(tmp, vp)
+    else:
+        os.remove(tmp)
     write_gpx(pts, gp)
     gt = {"corridor": {k: v for k, v in c.__dict__.items()}, "n_frames": len(pts)}
     with open(jp, "w") as f:

@@ -12,7 +12,7 @@ F_COLS = ["finding_id", "rule_id", "category", "title", "chainage_m", "chainage_
 
 
 def _row(f):
-    return [f.finding_id, f.rule_id, f.category, f.title, round(f.chainage_m, 1), round(f.chainage_end_m, 1) if f.chainage_end_m else "",
+    return [f.finding_id, f.rule_id, f.category, f.title, round(f.chainage_m, 1), round(f.chainage_end_m, 1) if f.chainage_end_m is not None else "",
             f.geo.lat if f.geo else "", f.geo.lon if f.geo else "", f.side or "", f.severity.value, f.likelihood.value, f.risk_score,
             PRIORITY_LABEL[f.priority], f.standard_ref, f.requirement, f.observed, f.recommendation, f.responsible_agency,
             ", ".join(f.road_users_affected), round(f.confidence, 2), ", ".join(f.tags),

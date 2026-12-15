@@ -1,0 +1,102 @@
+{
+ "footpath": {
+  "present": true,
+  "both_sides": null,
+  "clear_width_m": 2.2,
+  "obstructed": true,
+  "kerb_height_m": 0.15,
+  "continuous": true
+ },
+ "carriageway": {
+  "lanes_visible": 3,
+  "lane_width_m": null,
+  "carriageway_width_m": null,
+  "divided": true,
+  "median_type": "raised",
+  "median_opening_visible": false,
+  "surface_condition": "good",
+  "waterlogging": false,
+  "edge_drop": false
+ },
+ "markings": {
+  "centre_line": null,
+  "lane_lines": false,
+  "edge_lines": false,
+  "condition": "absent",
+  "zebra_crossing": false,
+  "zebra_condition": null,
+  "stop_line": false,
+  "arrows": false
+ },
+ "signs": [
+  {
+   "type": "other",
+   "text": null,
+   "condition": "good",
+   "mounting_height_m": null,
+   "side": "left"
+  }
+ ],
+ "signals": {
+  "present": false,
+  "working": null,
+  "pedestrian_signal": false,
+  "countdown": false
+ },
+ "traffic_calming": {
+  "speed_hump": false,
+  "hump_marked": null,
+  "hump_signed": null,
+  "rumble_strip": false,
+  "speed_table": false
+ },
+ "roadside": {
+  "crash_barrier": false,
+  "barrier_condition": null,
+  "rigid_objects_near_edge": true,
+  "trees_in_clear_zone": true,
+  "guardrail_pedestrian": false,
+  "street_lights": true,
+  "poles_on_footpath": true
+ },
+ "context": {
+  "intersection": false,
+  "intersection_type": "none",
+  "school_zone": false,
+  "hospital_zone": false,
+  "bus_stop": true,
+  "bus_bay": false,
+  "work_zone": false,
+  "work_zone_signed": null,
+  "night": false,
+  "lighting_adequate": null,
+  "weather": "clear"
+ },
+ "hazards": [
+  {
+   "type": "other",
+   "severity": "low",
+   "where": "footpath",
+   "bbox": [
+    0.3,
+    0.3,
+    0.45,
+    0.5
+   ],
+   "note": "advertising board tied to tree; people waiting on footpath (informal stop)"
+  }
+ ],
+ "counts": {
+  "pedestrians_on_carriageway": 0,
+  "pedestrians_on_footpath": 4,
+  "two_wheelers": 0,
+  "cars": 2,
+  "buses_trucks": 0,
+  "autos": 0,
+  "cyclists": 0,
+  "animals": 0
+ },
+ "auditor_notes": [
+  "Group waiting on footpath - informal pick-up point without shelter or marked bus stop"
+ ]
+}

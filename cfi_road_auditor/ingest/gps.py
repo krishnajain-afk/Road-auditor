@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import csv
 import json
+import logging
 import math
 import re
 import subprocess
@@ -25,6 +26,7 @@ import numpy as np
 from ..schemas import FrameRef, GeoPoint, MediaMeta
 
 EARTH_R = 6371008.8
+log = logging.getLogger("cfi.gps")
 
 
 def haversine_m(lat1, lon1, lat2, lon2) -> float:
@@ -151,8 +153,8 @@ def parse_nmea(path: str):
             f = line.split(",")
             if len(f) > 6 and f[2] == "A":
                 try:
-                    lat = float(f[3][:2]) + float(f[3][2:]) / 60 * (1 if f[4] == "N" else -1)
-                    lon = float(f[5][:3]) + float(f[5][3:]) / 60 * (1 if f[6] == "E" else -1)
+                    lat = (float(f[3][:2]) + float(f[3][2:]) / 60) * (1 if f[4] == "N" else -1)
+                    lon = (float(f[5][:3]) + float(f[5][3:]) / 60) * (1 if f[6] == "E" else -1)
                     hh, mm, ss = int(f[1][:2]), int(f[1][2:4]), float(f[1][4:])
                     pts.append((hh * 3600 + mm * 60 + ss, lat, lon, None))
                 except Exception:
@@ -178,8 +180,10 @@ def extract_gpmf_track(video_path: str):
         pts = []
         for b in gps_blocks:
             d = gpmf.gps.parse_gps_block(b)
-            for i, (lat, lon, alt, *_rest) in enumerate(d.latitude and zip(d.latitude, d.longitude, d.altitude) or []):
-                pts.append((None, lat, lon, alt))
+            if d.latitude is None or len(d.latitude) == 0:
+                continue
+            for lat, lon, alt in zip(d.latitude, d.longitude, d.altitude):
+                pts.append((None, float(lat), float(lon), float(alt)))
         return pts
     except Exception:
         return []
@@ -242,7 +246,7 @@ def load_track(path: str, media: Optional[MediaMeta] = None) -> List[GeoPoint]:
     elif ext in {".nmea", ".txt", ".log"}:
         raw = parse_nmea(path)
     elif ext == ".json":
-        data = json.loads(Path(path).read_text())
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
         raw = [(d.get("t"), d["lat"], d["lon"], d.get("alt")) for d in data]
     else:
         raise ValueError(f"Unsupported track format {ext}")
@@ -336,17 +340,59 @@ def interpolate_at(track: Sequence[GeoPoint], t: float) -> Optional[GeoPoint]:
     )
 
 
-def sync_track_to_frames(frames: List[FrameRef], track: Sequence[GeoPoint]) -> List[FrameRef]:
-    """Attach geo + chainage to frames. Without a track, chainage is left None (time-indexed audit)."""
-    if not track:
-        return frames
-    ch = cumulative_chainage(track)
+def sync_track_to_frames(frames: List[FrameRef], track: Sequence[GeoPoint], media_duration_s: Optional[float] = None) -> dict:
+    """Attach geo + chainage to frames from the track.
+
+    Sanity: the track must overlap the video in time. If it covers less than half of the video (logger started late,
+    naive local-time GPX, wrong creation_time) the track start is re-aligned to the video start and the result is
+    flagged `realigned`. Frames outside the track window (+/- 2 s) are left without chainage and filled afterwards by
+    time-extrapolation in the pipeline. Returns {"coverage": fraction of frames positioned, "realigned": bool}.
+    """
+    info = {"coverage": 0.0, "realigned": False, "positioned": 0}
+    if len(track) < 2 or not frames:
+        return info
     ts = np.array([p.t for p in track])
+    dur = float(media_duration_s) if media_duration_s else float(frames[-1].t)
+    overlap = min(ts[-1], dur) - max(ts[0], 0.0)
+    if overlap < 0.5 * max(dur, 1.0):
+        log.warning("GPS track covers %.0f%% of the video (track %.0f..%.0f s, video 0..%.0f s); re-aligning track start to video start",
+                    100 * max(overlap, 0) / max(dur, 1), ts[0], ts[-1], dur)
+        shift = float(ts[0])
+        for p in track:
+            p.t = (p.t or 0.0) - shift
+        ts = ts - shift
+        info["realigned"] = True
+    ch = cumulative_chainage(track)
+    n = 0
     for fr in frames:
-        g = interpolate_at(track, fr.t)
-        fr.geo = g
+        if not (ts[0] - 2.0 <= fr.t <= ts[-1] + 2.0):
+            continue
+        fr.geo = interpolate_at(track, fr.t)
         fr.chainage_m = float(np.interp(fr.t, ts, ch))
-    return frames
+        n += 1
+    info["positioned"] = n
+    info["coverage"] = n / len(frames)
+    return info
+
+
+def fill_missing_chainage(frames: List[FrameRef], fallback_speed_kmph: float = 4.5) -> int:
+    """Extrapolate chainage for frames the track did not cover, using the mean speed of positioned frames."""
+    known = [(f.t, f.chainage_m) for f in frames if f.chainage_m is not None]
+    if not known:
+        return 0
+    if len(known) >= 2:
+        (t0, c0), (t1, c1) = known[0], known[-1]
+        v = (c1 - c0) / (t1 - t0) if t1 > t0 else fallback_speed_kmph / 3.6
+    else:
+        v = fallback_speed_kmph / 3.6
+    v = max(0.0, v)
+    filled = 0
+    for f in frames:
+        if f.chainage_m is None:
+            nearest = min(known, key=lambda k: abs(k[0] - f.t))
+            f.chainage_m = max(0.0, nearest[1] + v * (f.t - nearest[0]))
+            filled += 1
+    return filled
 
 
 def estimate_chainage_without_gps(frames: List[FrameRef], assumed_speed_kmph: float = 30.0) -> List[FrameRef]:

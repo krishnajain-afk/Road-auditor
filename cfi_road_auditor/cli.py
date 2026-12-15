@@ -23,7 +23,7 @@ def main(argv=None) -> int:
     ap.add_argument("--title", default="Road Safety Audit")
     ap.add_argument("--location", default="")
     ap.add_argument("--interval", type=float, default=1.0, help="frame interval seconds")
-    ap.add_argument("--max-frames", type=int, default=600)
+    ap.add_argument("--max-frames", type=int, default=SamplingConfig().max_frames)
     ap.add_argument("--segment", type=float, default=50.0, help="segment length m")
     ap.add_argument("--reuse-frames", help="frames directory of a previous run of the same media (skips decoding)")
     ap.add_argument("--camera-height", type=float, default=1.3)
@@ -37,7 +37,7 @@ def main(argv=None) -> int:
     ap.add_argument("--vlm-frames", type=int, default=24)
     ap.add_argument("--vlm-cache", help="directory with per-frame checklist JSON (offline / reviewed vision results)")
     ap.add_argument("--mode", default="drive", choices=["drive", "walk"], help="drive = vehicle camera; walk = auditor walking the footpath")
-    ap.add_argument("--assumed-speed", type=float, default=30.0, help="km/h used for chainage when no GPS")
+    ap.add_argument("--assumed-speed", type=float, default=None, help="km/h used for chainage when no GPS (default: 30 drive / 4.5 walk)")
     ap.add_argument("-q", "--quiet", action="store_true")
     a = ap.parse_args(argv)
     logging.basicConfig(level=logging.WARNING if a.quiet else logging.INFO, format="%(levelname)s %(name)s: %(message)s")
@@ -51,7 +51,10 @@ def main(argv=None) -> int:
         out_dir=Path(a.out), title=a.title, verbose=not a.quiet,
     )
     from .pipeline import audit
-    rep = audit(a.media, cfg, a.track, context={"location": a.location, "assumed_speed_kmph": a.assumed_speed})
+    ctx = {"location": a.location}
+    if a.assumed_speed is not None:
+        ctx["assumed_speed_kmph"] = a.assumed_speed
+    rep = audit(a.media, cfg, a.track, context=ctx)
     s = rep.summary
     print(json.dumps({"report_id": rep.report_id, "score": s.overall_score, "stars": s.star_rating, "findings": s.n_findings,
                       "by_severity": s.n_by_severity, "coverage_pct": s.coverage_pct, "outputs": rep.outputs}, indent=2))

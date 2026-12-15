@@ -217,7 +217,7 @@ def _intersect(a, b):
     return px, py
 
 
-def calibrate_pitch_from_frames(frames_gray: Sequence[np.ndarray], cam: CameraModel) -> CameraModel:
+def calibrate_pitch_from_frames(frames_gray: Sequence[np.ndarray], cam: CameraModel, pitch_range=(-6.0, 18.0)) -> CameraModel:
     """Median vanishing point over many frames -> pitch (and small yaw)."""
     vps = []
     for g in frames_gray:
@@ -231,7 +231,7 @@ def calibrate_pitch_from_frames(frames_gray: Sequence[np.ndarray], cam: CameraMo
     pitch = math.degrees(math.atan2(cam.cy - v, cam.fy))
     yaw = math.degrees(math.atan2(u - cam.cx, cam.fx))
     # sanity: hand-held/dash phones sit within -5..+15 deg pitch
-    if -6 <= pitch <= 18:
+    if pitch_range[0] <= pitch <= pitch_range[1]:
         return cam.model_copy(update={"pitch_deg": pitch, "yaw_deg": yaw, "source": cam.source + "+vp",
                                       "confidence": min(0.9, cam.confidence + 0.3)})
     return cam

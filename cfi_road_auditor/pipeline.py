@@ -13,7 +13,7 @@ import numpy as np
 from . import __version__
 from .config import AuditConfig
 from .geometry.camera import build_camera, calibrate_pitch_from_frames, guess_hfov
-from .ingest.gps import estimate_chainage_without_gps, load_track, sync_track_to_frames, track_from_video
+from .ingest.gps import estimate_chainage_without_gps, fill_missing_chainage, load_track, sync_track_to_frames, track_from_video
 from .ingest.media import extract_frames, probe_media
 from .perception.fusion import count_moving_per_frame, fuse
 from .perception.registry import build_detectors
@@ -29,11 +29,23 @@ logging.getLogger("ezdxf").setLevel(logging.WARNING)
 # which AssetTypes each backend can emit - used by the rule engine to report 'not assessed' honestly
 CLASSICAL_ASSETS = {"zebra_crossing", "stop_line", "lane_line", "centre_line", "speed_hump", "rumble_strip", "kerb", "pothole",
                     "sign_mandatory", "sign_cautionary", "sign_stop", "sign_give_way", "sign_informatory", "traffic_signal", "pole"}
-COCO_ASSETS = {"pedestrian", "cyclist", "car", "motorcycle", "bus", "truck", "traffic_signal", "sign_stop", "animal", "bollard", "bus_stop"}
-DAMAGE_ASSETS = {"pothole", "crack_longitudinal", "crack_transverse", "crack_alligator", "manhole", "patch"}
+def _map_values(table):   # capability sets derived from the label maps so they never lag behind
+    return {a.value for a in table.values()}
+
+
+from .perception.yolo import COCO_MAP as _COCO_MAP, RDD_MAP as _RDD_MAP, SIGN_MAP as _SIGN_MAP  # noqa: E402
+COCO_ASSETS = _map_values(_COCO_MAP)
+DAMAGE_ASSETS = _map_values(_RDD_MAP)
 SIGN_ASSETS = {"sign_mandatory", "sign_cautionary", "sign_informatory", "sign_stop", "sign_give_way", "sign_speed_limit",
                "sign_pedestrian_crossing", "sign_speed_breaker", "sign_school", "sign_unknown"}
-VLM_ASSETS = {a.value for a in __import__("cfi_road_auditor.schemas", fromlist=["AssetType"]).AssetType}
+from .schemas import AssetType as _AssetType  # noqa: E402
+VLM_ASSETS = {a.value for a in _AssetType}
+DEFAULT_ASSUMED_SPEED = {"drive": 30.0, "walk": 4.5}
+
+
+def _assumed_speed(cfg: AuditConfig, context: Optional[Dict]) -> float:
+    v = (context or {}).get("assumed_speed_kmph")
+    return float(v) if v is not None else DEFAULT_ASSUMED_SPEED.get(cfg.survey_mode, 30.0)
 
 
 def detectable_assets(detector_names, vlm_used: bool) -> Dict[str, bool]:
@@ -76,10 +88,21 @@ def audit(media_path: str, cfg: AuditConfig, track_path: Optional[str] = None, c
     frames = _load_frame_manifest(cfg, media) or extract_frames(media, str(frames_dir), interval_s=cfg.sampling.frame_interval_s,
                                                                    max_frames=cfg.sampling.max_frames, resize_long_edge=cfg.sampling.resize_long_edge)
     _save_frame_manifest(frames_dir, cfg, media, frames)
+    speed = _assumed_speed(cfg, context)
+    gps_info = {"coverage": 0.0, "realigned": False}
     if len(track) >= 2:
-        frames = sync_track_to_frames(frames, track)
+        gps_info = sync_track_to_frames(frames, track, media.duration_s)
+        if gps_info["coverage"] == 0.0:
+            log.warning("GPS track does not overlap the video at all; falling back to time-based chainage")
+            track = []
+            frames = estimate_chainage_without_gps(frames, assumed_speed_kmph=speed)
+        else:
+            gps_info["extrapolated"] = fill_missing_chainage(frames, fallback_speed_kmph=speed)
     else:
-        frames = estimate_chainage_without_gps(frames, assumed_speed_kmph=float((context or {}).get("assumed_speed_kmph", 30.0)))
+        if len(track) == 1:   # single fix (photo EXIF / iPhone clip): geo-reference every frame to it
+            for fr in frames:
+                fr.geo = track[0]
+        frames = estimate_chainage_without_gps(frames, assumed_speed_kmph=speed)
     if not frames:
         raise RuntimeError("no frames extracted")
     # 2. camera model
@@ -89,7 +112,7 @@ def audit(media_path: str, cfg: AuditConfig, track_path: Optional[str] = None, c
     cam = build_camera(fw, fh, hfov, height_m=cfg.camera.height_m, pitch_deg=cfg.camera.pitch_deg, source=src,
                        confidence=0.6 if src != "default" else 0.4)
     sample = [cv2.cvtColor(cv2.imread(f.path), cv2.COLOR_BGR2GRAY) for f in frames[:: max(1, len(frames) // 25)][:25]]
-    cam_vp = calibrate_pitch_from_frames(sample, cam)
+    cam_vp = calibrate_pitch_from_frames(sample, cam, pitch_range=(5.0, 25.0) if cfg.survey_mode == "walk" else (-6.0, 18.0))
     if cfg.survey_mode == "walk":
         # head-worn / hand-held cameras: the vanishing point is often set by walls, fences and tree lines, not the path.
         # Accept the estimate only when it is a plausible downward look (5-25 deg); otherwise keep the user's pitch.
@@ -128,8 +151,9 @@ def audit(media_path: str, cfg: AuditConfig, track_path: Optional[str] = None, c
             jp = cdir / (Path(fr.path).stem + ".json")
             if jp.exists():
                 try:
-                    j = _json.loads(jp.read_text())
-                except Exception:
+                    j = _json.loads(jp.read_text(encoding="utf-8"))
+                except Exception as e:
+                    log.warning("bad VLM checklist %s: %s", jp, e)
                     continue
                 vlm_used = True
                 detections.extend(vlm_to_detections(fr, j, fw, fh))
@@ -154,8 +178,8 @@ def audit(media_path: str, cfg: AuditConfig, track_path: Optional[str] = None, c
             log.warning("VLM pass unavailable: %s", e)
     # 4. fusion + road model
     frames_by = {f.index: f for f in frames}
-    from .perception.fusion import set_frame_half_widths
-    set_frame_half_widths(frame_metrics)
+    from .perception.fusion import frame_half_widths
+    half_widths = frame_half_widths(frame_metrics)
     if cfg.survey_mode == "walk":
         for d in detections:
             if d.asset.value == "pothole" and d.bbox is not None and "where" not in d.attributes:
@@ -166,15 +190,14 @@ def audit(media_path: str, cfg: AuditConfig, track_path: Optional[str] = None, c
         for d in detections:
             if d.source != Source.VLM:
                 d.attributes.pop("mounting_height_m", None)
-    assets = fuse(detections, frames_by, cam, max_chainage=(max(chs) if chs else None), survey_mode=cfg.survey_mode)
+    assets = fuse(detections, frames_by, cam, max_chainage=(max(chs) if chs else None), survey_mode=cfg.survey_mode, half_widths=half_widths)
     moving = count_moving_per_frame(detections)
     ctx = dict(context or {})
     ctx["capabilities"] = detectable_assets(names, vlm_used)
+    ctx["vlm_used"] = vlm_used
+    ctx["assumed_speed_kmph"] = speed
     ctx["survey_mode"] = cfg.survey_mode
     # VLM per-frame metrics are stored with vlm_ prefix; expose footpath metrics under the names rules expect
-    for k, m in frame_metrics.items():
-        for src_k, dst_k in (("vlm_footpath_present", "vlm_footpath_present"),):
-            pass
     rm = build_road_model(media, frames, track, cam, detections, assets, frame_metrics, moving, cfg.road_class, cfg.terrain,
                           cfg.design_speed_kmph, cfg.posted_speed_kmph, cfg.sampling.segment_length_m, ctx)
     _promote_vlm_metrics(rm)
@@ -185,8 +208,15 @@ def audit(media_path: str, cfg: AuditConfig, track_path: Optional[str] = None, c
     checklist = evaluate_checklist(compliance)
     summary = summarise(rm, findings, compliance)
     # 6. report
-    positioning = (f"GPS track with {len(track)} fixes; chainage from cumulative haversine distance" if len(track) >= 2
-                   else f"No GPS track: chainage estimated from time x assumed speed {ctx.get('assumed_speed_kmph', 30)} km/h (relative only)")
+    if len(track) >= 2:
+        cov = gps_info.get("coverage", 1.0)
+        positioning = f"GPS track with {len(track)} fixes; chainage from cumulative haversine distance after jitter smoothing"
+        if gps_info.get("realigned"):
+            positioning += " (track clock did not overlap the video - track start re-aligned to video start)"
+        if cov < 0.999:
+            positioning += f" (partial: {cov:.0%} of frames positioned, rest extrapolated at the mean survey speed)"
+    else:
+        positioning = f"No GPS track: chainage estimated from time x assumed speed {speed:g} km/h ({cfg.survey_mode} mode default unless given) - relative only"
     methodology = {
         "positioning": positioning,
         "camera": f"HFOV {cam.hfov_deg:.1f} deg ({cam.source}), height {cam.height_m:.2f} m, pitch {cam.pitch_deg:.1f} deg; inverse perspective mapping on flat-road assumption",
@@ -227,7 +257,7 @@ def _load_frame_manifest(cfg, media) -> Optional[List[FrameRef]]:
         if not mp.exists():
             continue
         try:
-            m = _json.loads(mp.read_text())
+            m = _json.loads(mp.read_text(encoding="utf-8"))
         except Exception:
             continue
         if m.get("key") != _manifest_key(cfg, media):
@@ -268,12 +298,16 @@ def calibrate_height_from_zebra(frames, cam, cfg, max_frames: int = 40):
             continue
         if det.last_scale_hint and 0.6 < det.last_scale_hint < 1.6:
             hints.append(det.last_scale_hint)
-    if len(hints) >= 1:
+    if len(hints) >= 3 and (np.percentile(hints, 75) - np.percentile(hints, 25)) <= 0.15:
         k = float(np.median(hints))
         new_h = float(np.clip(cam.height_m * k, 0.8, 2.5))
         log.info("height calibrated from %d zebra observation(s): %.2f -> %.2f m", len(hints), cam.height_m, new_h)
         return cam.model_copy(update={"height_m": new_h, "source": cam.source + "+zebra_scale", "confidence": min(0.95, cam.confidence + 0.2)})
     return cam
+
+
+VLM_COUNT_MAP = {"pedestrians_on_carriageway": "pedestrian_per_frame", "two_wheelers": "motorcycle_per_frame", "cars": "car_per_frame",
+                 "cyclists": "cyclist_per_frame", "animals": "animal_per_frame", "autos": "auto_rickshaw_per_frame"}
 
 
 def _promote_vlm_metrics(rm) -> None:
@@ -288,8 +322,9 @@ def _promote_vlm_metrics(rm) -> None:
             seg.flags["has_footpath"] = seg.metrics["footpath_present"] > 0.5
         if rm.context.get("survey_mode") == "walk":
             seg.flags["walk_mode"] = True
-        if "pedestrians_on_carriageway" in seg.metrics and "pedestrian_per_frame" not in seg.metrics:
-            seg.metrics["pedestrian_per_frame"] = seg.metrics["pedestrians_on_carriageway"]
+        for src, dst in VLM_COUNT_MAP.items():   # vision counts fill in where no detector produced the class
+            if src in seg.metrics and dst not in seg.metrics:
+                seg.metrics[dst] = seg.metrics[src]
         if "intersection_present" in seg.metrics and seg.metrics["intersection_present"] > 0.5:
             seg.flags["is_intersection"] = True
 

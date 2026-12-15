@@ -53,6 +53,18 @@ table{border-collapse:collapse;width:100%;font-size:12.5px}th,td{border:1px soli
 {% for x in f %}<tr><td>{{ loop.index }}</td><td>{{ x.finding_id }}</td><td>{{ '%.0f'|format(x.chainage_m) }}{% if x.chainage_end_m %}-{{ '%.0f'|format(x.chainage_end_m) }}{% endif %} m{% if x.side %} ({{ x.side }}){% endif %}</td><td>{{ x.category.replace('_',' ') }}</td><td><b>{{ x.title }}</b><br><span class="small">{{ x.observed }}</span></td><td class="small">{{ x.standard_ref }}</td><td><span class="sev {{ x.severity.value }}">{{ x.severity.value }}</span></td><td>{{ x.risk_score }}</td><td class="small">{{ plabel[x.priority] }}</td><td>{{ '%.0f'|format(x.confidence*100) }}%</td></tr>{% endfor %}
 </tbody></table>
 
+<h2>3b. Where the findings are</h2>
+{% if r.outputs.get('strip') %}<img src="{{ rel(r.outputs.get('strip')) }}" alt="chainage strip" style="max-width:100%;border:1px solid var(--line);border-radius:8px">{% endif %}
+<p class="small">Each dot is one finding placed at its chainage; rows are categories; colour is severity; a bar marks a finding that spans a length of road.</p>
+
+<h2>3c. Annotated evidence walk-through ({{ r.gallery|length }} frames)</h2>
+<p class="small">Left: the untouched survey frame. Right: the same frame with every finding boxed and numbered; the number and colour match the legend under each picture and the IDs in the register. Thin blue boxes are reference assets (zebra, signal, signs) that are <i>not</i> findings. A number in the left margin marks a finding that applies to the whole segment (e.g. footpath width) rather than one object.</p>
+{% for g in r.gallery %}<div class="finding">
+<div><b>Frame {{ g.frame_index }}</b>{% if g.t is not none %} &middot; t = {{ '%.0f'|format(g.t) }} s{% endif %} &middot; Ch. {{ '%.0f'|format(g.chainage_m) }} m &middot; {{ g['items']|length }} finding(s)</div>
+{% if g.pair %}<img src="{{ rel(g.pair) }}" alt="original vs annotated">{% endif %}
+<ol class="small" style="margin:8px 0 0 18px">{% for it in g['items'] %}<li value="{{ it.n }}"><span class="sev {{ it.severity }}">{{ it.severity }}</span> {{ it.finding_id }} &mdash; {{ it.title }}</li>{% endfor %}</ol>
+</div>{% endfor %}
+
 <h2>4. Finding sheets</h2>
 {% for x in f %}<div class="finding">
 <div><span class="sev {{ x.severity.value }}">{{ x.severity.value }}</span> &nbsp; <b>{{ x.finding_id }} &mdash; {{ x.title }}</b> &nbsp; <span class="small">Ch. {{ '%.0f'|format(x.chainage_m) }} m{% if x.geo %} &middot; {{ '%.6f'|format(x.geo.lat) }}, {{ '%.6f'|format(x.geo.lon) }}{% endif %}</span></div>

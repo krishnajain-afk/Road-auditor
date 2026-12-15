@@ -6,10 +6,12 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import threading
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Dict, Optional
 
@@ -25,6 +27,14 @@ STATIC = Path(__file__).parent / "static"
 app = FastAPI(title="CFI Road Auditor", version="0.1.0", description="Automated Road Safety Audit for Indian roads (IRC/MoRTH)")
 _jobs: Dict[str, Dict] = {}
 _lock = threading.Lock()
+_executor = ThreadPoolExecutor(max_workers=int(os.environ.get("CFI_WORKERS", "1")))   # audits are CPU-bound: serialise by default
+_JOB_RE = re.compile(r"^[0-9a-f]{12}$")
+MAX_UPLOAD_BYTES = int(os.environ.get("CFI_MAX_UPLOAD_MB", "2048")) * 1024 * 1024
+
+
+def _check_job_id(job_id: str) -> None:
+    if not _JOB_RE.match(job_id or ""):
+        raise HTTPException(404, "job not found")
 
 
 def _run_job(job_id: str, media: str, track: Optional[str], cfg: AuditConfig, context: Dict):
@@ -48,12 +58,12 @@ def index():
 
 
 @app.post("/api/audits")
-async def create_audit(background: BackgroundTasks, media: UploadFile = File(...), track: Optional[UploadFile] = File(None),
+def create_audit(background: BackgroundTasks, media: UploadFile = File(...), track: Optional[UploadFile] = File(None),
                        road_class: str = Form("urban_arterial"), terrain: str = Form("plain"), title: str = Form("Road Safety Audit"),
                        location: str = Form(""), design_speed: Optional[float] = Form(None), posted_speed: Optional[float] = Form(None),
                        camera_height: float = Form(1.3), camera_pitch: float = Form(2.0), hfov: float = Form(70.0),
                        interval: float = Form(1.0), max_frames: int = Form(600), segment: float = Form(50.0),
-                       use_vlm: bool = Form(False), assumed_speed: float = Form(30.0), height_locked: bool = Form(False),
+                       use_vlm: bool = Form(False), assumed_speed: Optional[float] = Form(None), height_locked: bool = Form(False),
                        survey_mode: str = Form("drive")):
     try:
         rc, tr = RoadClass(road_class), Terrain(terrain)
@@ -62,8 +72,20 @@ async def create_audit(background: BackgroundTasks, media: UploadFile = File(...
     job_id = uuid.uuid4().hex[:12]
     jd = JOBS_DIR / job_id; jd.mkdir(parents=True, exist_ok=True)
     mp = jd / ("input" + Path(media.filename or "video.mp4").suffix.lower())
+    written = 0
     with open(mp, "wb") as f:
-        shutil.copyfileobj(media.file, f)
+        while True:
+            chunk = media.file.read(8 * 1024 * 1024)
+            if not chunk:
+                break
+            written += len(chunk)
+            if written > MAX_UPLOAD_BYTES:
+                f.close(); shutil.rmtree(jd, ignore_errors=True)
+                raise HTTPException(413, f"upload larger than {MAX_UPLOAD_BYTES // (1024 * 1024)} MB")
+            f.write(chunk)
+    if written == 0:
+        shutil.rmtree(jd, ignore_errors=True)
+        raise HTTPException(400, "empty upload")
     tp = None
     if track is not None and track.filename:
         tp = jd / ("track" + Path(track.filename).suffix.lower())
@@ -77,13 +99,18 @@ async def create_audit(background: BackgroundTasks, media: UploadFile = File(...
                       out_dir=jd / "report", title=title, verbose=False)
     with _lock:
         _jobs[job_id] = {"job_id": job_id, "status": "queued", "created": time.time(), "media": mp.name, "title": title}
-    background.add_task(_run_job, job_id, str(mp), str(tp) if tp else None, cfg, {"location": location, "assumed_speed_kmph": assumed_speed})
+    ctx = {"location": location}
+    if assumed_speed is not None:
+        ctx["assumed_speed_kmph"] = assumed_speed
+    _executor.submit(_run_job, job_id, str(mp), str(tp) if tp else None, cfg, ctx)
     return {"job_id": job_id, "status": "queued"}
 
 
 @app.get("/api/audits/{job_id}")
 def get_audit(job_id: str):
-    j = _jobs.get(job_id)
+    _check_job_id(job_id)
+    with _lock:
+        j = _jobs.get(job_id)
     if j is None:
         p = JOBS_DIR / job_id / "job.json"
         if not p.exists():
@@ -94,6 +121,7 @@ def get_audit(job_id: str):
 
 @app.get("/api/audits/{job_id}/report")
 def get_report_json(job_id: str):
+    _check_job_id(job_id)
     p = JOBS_DIR / job_id / "report" / "audit_report.json"
     if not p.exists():
         raise HTTPException(404, "report not ready")
@@ -108,6 +136,7 @@ _NAME = {"html": "audit_report.html", "pdf": "audit_report.pdf", "json": "audit_
 
 @app.get("/api/audits/{job_id}/download/{kind}")
 def download(job_id: str, kind: str):
+    _check_job_id(job_id)
     if kind not in _NAME:
         raise HTTPException(400, f"kind must be one of {list(_NAME)}")
     p = JOBS_DIR / job_id / "report" / _NAME[kind]
@@ -116,10 +145,12 @@ def download(job_id: str, kind: str):
     return FileResponse(p, media_type=_MIME[kind], filename=f"{job_id}_{_NAME[kind]}")
 
 
-@app.get("/api/audits/{job_id}/evidence/{name}")
+@app.get("/api/audits/{job_id}/evidence/{name:path}")
 def evidence(job_id: str, name: str):
-    p = (JOBS_DIR / job_id / "report" / "evidence" / name).resolve()
-    if not str(p).startswith(str((JOBS_DIR / job_id).resolve())) or not p.exists():
+    _check_job_id(job_id)
+    base = (JOBS_DIR / job_id / "report" / "evidence").resolve()
+    p = (base / name).resolve()
+    if not p.is_relative_to(base) or not p.is_file():
         raise HTTPException(404)
     return FileResponse(p)
 

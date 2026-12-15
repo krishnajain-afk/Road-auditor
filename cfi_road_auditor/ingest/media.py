@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import math
 import os
 import re
@@ -15,7 +16,15 @@ import numpy as np
 
 from ..schemas import FrameRef, MediaMeta
 
+log = logging.getLogger("cfi.media")
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".heic", ".webp", ".bmp", ".tif", ".tiff"}
+
+
+def _num(x, default=0.0) -> float:
+    try:
+        return float(x)
+    except (TypeError, ValueError):
+        return default
 VIDEO_EXT = {".mp4", ".mov", ".m4v", ".avi", ".mkv", ".3gp", ".insv", ".360", ".lrv", ".mts", ".webm"}
 
 
@@ -96,6 +105,8 @@ def probe_media(path: str) -> MediaMeta:
     if ext in IMAGE_EXT:
         img = cv2.imread(str(p))
         if img is None:
+            if ext == ".heic":
+                raise ValueError(f"Cannot decode HEIC image {path}: convert it to JPEG (or `pip install pillow-heif`)")
             raise ValueError(f"Cannot read image {path}")
         h, w = img.shape[:2]
         exif = read_image_exif(str(p))
@@ -125,7 +136,7 @@ def probe_media(path: str) -> MediaMeta:
         w, h = h, w
     fps = _parse_rate(vs.get("avg_frame_rate") or vs.get("r_frame_rate") or "0/1")
     fmt = meta.get("format", {})
-    dur = float(fmt.get("duration") or vs.get("duration") or 0.0)
+    dur = _num(fmt.get("duration"), 0.0) or _num(vs.get("duration"), 0.0)
     tags = {**fmt.get("tags", {}), **vs.get("tags", {})}
     make = tags.get("com.apple.quicktime.make") or tags.get("make") or tags.get("manufacturer")
     model = tags.get("com.apple.quicktime.model") or tags.get("model") or tags.get("com.android.model")
@@ -134,7 +145,7 @@ def probe_media(path: str) -> MediaMeta:
     has_gps = bool(loc) or any(
         (s.get("codec_type") == "data" or s.get("codec_type") == "subtitle") for s in meta.get("streams", [])
     )
-    n_frames = int(vs.get("nb_frames") or 0) or int(round(dur * fps))
+    n_frames = int(_num(vs.get("nb_frames"), 0)) or int(round(dur * fps))
     return MediaMeta(
         path=str(p), kind="video", width=w, height=h, duration_s=dur, fps=fps, n_frames=n_frames,
         device_make=make, device_model=model, captured_at=created, has_embedded_gps=has_gps,
@@ -173,6 +184,8 @@ def extract_frames(
     so later stages can flag night-time footage.
     """
     os.makedirs(out_dir, exist_ok=True)
+    if not interval_s or interval_s <= 0:
+        raise ValueError("frame interval must be > 0 s")
     refs: List[FrameRef] = []
     if media.kind == "image":
         img = cv2.imread(media.path)
@@ -186,7 +199,7 @@ def extract_frames(
         try:
             return _extract_frames_ffmpeg(media, out_dir, interval_s, max_frames, resize_long_edge)
         except Exception as e:  # fall back to OpenCV sequential decode
-            print(f"ffmpeg extraction failed ({e}); falling back to OpenCV")
+            log.warning("ffmpeg extraction failed (%s); falling back to OpenCV", e)
     cap = cv2.VideoCapture(media.path)
     if not cap.isOpened():
         raise RuntimeError(f"OpenCV cannot open {media.path}")
@@ -238,7 +251,7 @@ def _extract_frames_ffmpeg(media: MediaMeta, out_dir: str, interval_s: float, ma
     for f in os.listdir(out_dir):
         if f.startswith("frame_") and f.endswith(".jpg"):
             os.remove(os.path.join(out_dir, f))
-    cmd = ["ffmpeg", "-v", "error", "-y", "-threads", "0", "-i", media.path, "-vf", f"fps=1/{interval_s},{scale}",
+    cmd = ["ffmpeg", "-v", "error", "-y", "-threads", "0", "-i", media.path, "-vf", f"fps=1/{interval_s:.6f},{scale}",
            "-q:v", "3", "-frames:v", str(max_frames), "-start_number", "0", pattern]
     subprocess.run(cmd, check=True, capture_output=True)
     refs: List[FrameRef] = []

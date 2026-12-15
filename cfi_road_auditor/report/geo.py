@@ -10,9 +10,11 @@ from ..schemas import AuditReport
 def write_geojson(report: AuditReport, path: str) -> str:
     feats = []
     rm = report.road_model
-    if rm.track:
+    if len(rm.track) >= 2:
         feats.append({"type": "Feature", "properties": {"kind": "survey_track", "length_m": rm.length_m},
                       "geometry": {"type": "LineString", "coordinates": [[p.lon, p.lat] for p in rm.track]}})
+    elif len(rm.track) == 1:
+        feats.append({"type": "Feature", "properties": {"kind": "survey_fix"}, "geometry": {"type": "Point", "coordinates": [rm.track[0].lon, rm.track[0].lat]}})
     for f in report.findings:
         if not f.geo:
             continue
@@ -40,7 +42,7 @@ def write_kml(report: AuditReport, path: str) -> str:
              f"<name>{escape(report.title)}</name>"]
     for k, c in _COL.items():
         parts.append(f'<Style id="{k}"><IconStyle><color>{c}</color><scale>1.1</scale></IconStyle></Style>')
-    if rm.track:
+    if len(rm.track) >= 2:
         coords = " ".join(f"{p.lon},{p.lat},0" for p in rm.track)
         parts.append(f"<Placemark><name>Survey track</name><Style><LineStyle><color>ff00a5ff</color><width>4</width></LineStyle></Style><LineString><coordinates>{coords}</coordinates></LineString></Placemark>")
     for f in report.findings:

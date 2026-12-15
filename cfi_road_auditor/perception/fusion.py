@@ -25,7 +25,9 @@ ROAD_PLANE = {AssetType.POTHOLE, AssetType.CRACK_LONGITUDINAL, AssetType.CRACK_T
               AssetType.CENTRE_LINE, AssetType.EDGE_LINE, AssetType.GIVE_WAY_MARKING, AssetType.ARROW_MARKING,
               AssetType.HATCHING, AssetType.YELLOW_BOX, AssetType.KERB}
 MOVING = {AssetType.PEDESTRIAN, AssetType.CYCLIST, AssetType.MOTORCYCLE, AssetType.CAR, AssetType.AUTO_RICKSHAW,
-          AssetType.BUS, AssetType.TRUCK, AssetType.ANIMAL, AssetType.WRONG_SIDE_VEHICLE}
+          AssetType.BUS, AssetType.TRUCK, AssetType.ANIMAL}
+# per-frame exposure counts: moving road users plus parked vehicles (which are also kept as assets for evidence)
+COUNTED = MOVING | {AssetType.PARKED_VEHICLE}
 GATE_M = defaultdict(lambda: 15.0, {
     AssetType.POTHOLE: 6.0, AssetType.CRACK_LONGITUDINAL: 10.0, AssetType.CRACK_TRANSVERSE: 6.0, AssetType.CRACK_ALLIGATOR: 10.0,
     AssetType.ZEBRA_CROSSING: 30.0, AssetType.STOP_LINE: 25.0, AssetType.SPEED_HUMP: 25.0, AssetType.RUMBLE_STRIP: 20.0,
@@ -35,12 +37,14 @@ GATE_M = defaultdict(lambda: 15.0, {
     AssetType.GUARDRAIL: 1e9, AssetType.MEDIAN: 1e9, AssetType.CRASH_BARRIER: 200.0, AssetType.FOOTPATH: 1e9,
     AssetType.INTERSECTION: 80.0, AssetType.WORK_ZONE: 80.0, AssetType.CONSTRUCTION: 40.0, AssetType.SCHOOL_ZONE: 200.0,
 })
+SIGN_LIKE = {AssetType.SIGN_STOP, AssetType.SIGN_MANDATORY, AssetType.SIGN_CAUTIONARY, AssetType.SIGN_GIVE_WAY, AssetType.SIGN_INFORMATORY,
+             AssetType.SIGN_UNKNOWN, AssetType.SIGN_SPEED_LIMIT, AssetType.SIGN_PEDESTRIAN_CROSSING, AssetType.SIGN_SPEED_BREAKER, AssetType.SIGN_SCHOOL}
 NOMINAL_RANGE_M = 15.0   # for objects we cannot project (above horizon)
-MIN_OBS_FOR_ASSET = {AssetType.POTHOLE: 1, AssetType.ZEBRA_CROSSING: 1}
 
 
-def localise(det: Detection, frame: FrameRef, ipm: IPM) -> None:
-    """Fill det.ground_xy_m / ground_size_m / chainage_m / geo in place."""
+def localise(det: Detection, frame: FrameRef, ipm: IPM, half_width_m: Optional[float] = None) -> None:
+    """Fill det.ground_xy_m / ground_size_m / chainage_m / geo in place. `half_width_m` = carriageway half width in
+    this frame (for lateral offsets of roadside objects)."""
     cam = ipm.cam
     if det.bbox is None:
         det.chainage_m = frame.chainage_m
@@ -75,25 +79,22 @@ def localise(det: Detection, frame: FrameRef, ipm: IPM) -> None:
         if det.bbox.w >= 22 and fwd <= 40:
             det.attributes.setdefault("mounting_height_m", round(ipm.height_above_ground(det.bbox.y2, fwd), 2))
     if det.asset in (AssetType.POLE, AssetType.STREET_LIGHT, AssetType.TREE) and "lateral_m" in det.attributes:
-        half = float(frame_half_width(frame)) if frame_half_width(frame) else 3.5
+        half = float(half_width_m) if half_width_m else 3.5
         det.attributes["lateral_offset_m"] = round(max(0.0, abs(float(det.attributes["lateral_m"])) - half), 2)
+    if det.asset in SIGN_LIKE and "lateral_m" in det.attributes and half_width_m:
+        det.attributes.setdefault("lateral_offset_m", round(max(0.0, abs(float(det.attributes["lateral_m"])) - float(half_width_m)), 2))
     det.chainage_m = (frame.chainage_m or 0.0) + fwd
     det.geo = frame.geo
 
 
-_FRAME_HALF: Dict[int, float] = {}
-
-
-def set_frame_half_widths(frame_metrics: Dict[int, Dict]) -> None:
-    _FRAME_HALF.clear()
-    for k, m in frame_metrics.items():
+def frame_half_widths(frame_metrics: Dict[int, Dict]) -> Dict[int, float]:
+    """Carriageway half width per frame index (pure function; passed explicitly into fuse - no module state)."""
+    out: Dict[int, float] = {}
+    for k, m in (frame_metrics or {}).items():
         w = m.get("carriageway_width_m")
         if w:
-            _FRAME_HALF[k] = float(w) / 2
-
-
-def frame_half_width(frame: FrameRef) -> Optional[float]:
-    return _FRAME_HALF.get(frame.index)
+            out[k] = float(w) / 2
+    return out
 
 
 def _side(det: Detection, cam: CameraModel) -> str:
@@ -105,8 +106,6 @@ def _side(det: Detection, cam: CameraModel) -> str:
     return "left" if det.bbox.cx < cam.width_px * 0.4 else ("right" if det.bbox.cx > cam.width_px * 0.6 else "centre")
 
 
-SIGN_LIKE = {AssetType.SIGN_STOP, AssetType.SIGN_MANDATORY, AssetType.SIGN_CAUTIONARY, AssetType.SIGN_GIVE_WAY, AssetType.SIGN_INFORMATORY,
-             AssetType.SIGN_UNKNOWN, AssetType.SIGN_SPEED_LIMIT, AssetType.SIGN_PEDESTRIAN_CROSSING, AssetType.SIGN_SPEED_BREAKER, AssetType.SIGN_SCHOOL}
 
 
 def physically_plausible(d: Detection) -> bool:
@@ -130,22 +129,23 @@ def physically_plausible(d: Detection) -> bool:
 
 
 def fuse(detections: Sequence[Detection], frames: Dict[int, FrameRef], cam: CameraModel, max_chainage: Optional[float] = None,
-         survey_mode: str = "drive") -> List[Asset]:
+         survey_mode: str = "drive", half_widths: Optional[Dict[int, float]] = None) -> List[Asset]:
     ipm = IPM(cam)
+    half_widths = half_widths or {}
     by_type: Dict[AssetType, List[Detection]] = defaultdict(list)
     for d in detections:
         fr = frames.get(d.frame_index)
         if fr is None:
             continue
         if d.chainage_m is None:
-            localise(d, fr, ipm)
+            localise(d, fr, ipm, half_widths.get(d.frame_index))
         if survey_mode == "walk" and d.source != Source.VLM:
             d.attributes.pop("mounting_height_m", None)   # head-worn camera pitch is not stable enough for heights
         if d.asset in MOVING:
             continue
         if not physically_plausible(d):
             continue
-        if max_chainage is not None and d.chainage_m is not None and d.chainage_m > max_chainage + 40.0:
+        if max_chainage is not None and d.chainage_m is not None and d.chainage_m > max_chainage + 80.0:
             continue
         by_type[d.asset].append(d)
     assets: List[Asset] = []
@@ -184,11 +184,16 @@ def fuse(detections: Sequence[Detection], frames: Dict[int, FrameRef], cam: Came
                     if k in ("frame_metrics", "model"):
                         continue
                     attrs.setdefault(k, v)
-            # median of numeric measured attributes
+            # median of numeric attributes; booleans by majority vote with "any False wins" for safety flags
+            SAFETY_FLAGS = {"marked", "working", "signed", "barricaded", "covered", "flush"}
             for k in list(attrs):
-                vals = [d.attributes.get(k) for d in cl if isinstance(d.attributes.get(k), (int, float))]
-                if len(vals) >= 2:
-                    attrs[k] = float(np.median(vals))
+                raw = [d.attributes.get(k) for d in cl if d.attributes.get(k) is not None]
+                if len(raw) < 2:
+                    continue
+                if all(isinstance(v, bool) for v in raw):
+                    attrs[k] = (not any(v is False for v in raw)) if k in SAFETY_FLAGS else (sum(raw) * 2 > len(raw))
+                elif all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in raw):
+                    attrs[k] = float(np.median(raw))
             sizes = [d.ground_size_m for d in cl if d.ground_size_m]
             size = tuple(float(np.median([s[i] for s in sizes])) for i in (0, 1)) if sizes else None
             ch = float(np.median([d.chainage_m or 0 for d in cl]))
@@ -235,6 +240,6 @@ def _dedupe_signs(assets: List[Asset], gate_m: float = 12.0) -> List[Asset]:
 def count_moving_per_frame(detections: Sequence[Detection]) -> Dict[int, Dict[str, int]]:
     out: Dict[int, Dict[str, int]] = defaultdict(lambda: defaultdict(int))
     for d in detections:
-        if d.asset in MOVING:
+        if d.asset in COUNTED:
             out[d.frame_index][d.asset.value] += 1
     return out

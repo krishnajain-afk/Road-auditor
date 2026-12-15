@@ -51,6 +51,12 @@ def write_pdf(report: AuditReport, path: str) -> str:
     el += [t, Spacer(1, 6), _p("Top risks", h3)]
     for x in s.top_risks:
         el.append(_p("- " + x, body))
+    if report.outputs.get("strip") and os.path.exists(report.outputs["strip"]):
+        try:
+            el += [Spacer(1, 6), _p("Where the findings are (chainage strip: rows = categories, colour = severity, size = risk)", h3),
+                   Image(report.outputs["strip"], width=180 * mm, height=90 * mm, kind="proportional")]
+        except Exception:
+            pass
     el += [_p("2. Methodology and limitations", h2)]
     for k, v in report.methodology.items():
         el.append(Paragraph(f"<b>{_esc(k)}</b>: {_esc(v if not isinstance(v, list) else '; '.join(map(str, v)))}", body))
@@ -67,6 +73,17 @@ def write_pdf(report: AuditReport, path: str) -> str:
     for i, f in enumerate(report.findings, 1):
         st.append(("TEXTCOLOR", (4, i), (4, i), _SEV[f.severity.value]))
     t.setStyle(TableStyle(st)); el.append(t)
+    if report.gallery:
+        el += [PageBreak(), _p(f"3b. Annotated evidence walk-through ({min(len(report.gallery), 16)} of {len(report.gallery)} frames)", h2),
+               _p("Left: the survey frame as recorded. Right: every finding boxed and numbered to match the legend and the register IDs; thin blue boxes are reference assets, not findings.", small)]
+        for g in report.gallery[:16]:
+            if g.get("pair") and os.path.exists(g["pair"]):
+                try:
+                    el.append(_p(f"Frame {g['frame_index']} - Ch. {g['chainage_m']:.0f} m - " + "; ".join(f"{it['n']} {it['finding_id']}" for it in g["items"][:6]), small))
+                    el.append(Image(g["pair"], width=180 * mm, height=110 * mm, kind="proportional"))
+                    el.append(Spacer(1, 6))
+                except Exception:
+                    pass
     el += [PageBreak(), _p("4. Finding sheets", h2)]
     for f in report.findings:
         el.append(Paragraph(f"<b>{_esc(f.finding_id)} - {_esc(f.title)}</b> [{f.severity.value.upper()}, risk {f.risk_score}] Ch. {f.chainage_m:.0f} m" + (f" ({f.geo.lat:.6f}, {f.geo.lon:.6f})" if f.geo else ""), body))

@@ -7,6 +7,7 @@ from typing import Dict, List, Optional, Sequence
 import numpy as np
 
 from .geometry.road import curve_radius_from_track, design_speed_for, gradient_from_track, heading_change_hotspots
+from .ingest.gps import cumulative_chainage
 from .schemas import (Asset, AssetType, CameraModel, Detection, FrameRef, GeoPoint, Measurement, MediaMeta,
                       RoadClass, RoadModel, Segment, Terrain)
 
@@ -48,6 +49,9 @@ def build_road_model(
             meas.append(Measurement(name="footpath_width_m", value=float(m["footpath_width_m"]), unit="m", chainage_m=ch, confidence=0.5,
                                     method="ipm", frame_index=fr.index, geo=fr.geo))
             meas.append(Measurement(name="footpath_present", value=1.0, unit="", chainage_m=ch, confidence=0.5, method="ipm", frame_index=fr.index, geo=fr.geo))
+        if m.get("n_lines") is not None:
+            meas.append(Measurement(name="n_lines", value=float(m["n_lines"]), unit="count", chainage_m=ch, confidence=0.5, method="ipm",
+                                    frame_index=fr.index, geo=fr.geo))
         if "road_luma" in m:
             meas.append(Measurement(name="road_luma", value=float(m["road_luma"]), unit="0-255", chainage_m=ch, confidence=0.6,
                                     method="photometric", frame_index=fr.index, geo=fr.geo))
@@ -63,18 +67,22 @@ def build_road_model(
             meas.append(Measurement(name="curve_radius_m", value=r, unit="m", chainage_m=ch, confidence=c, method="gps"))
         for ch, g, c in gradient_from_track(track):
             meas.append(Measurement(name="gradient_pct", value=g, unit="%", chainage_m=ch, confidence=c, method="gps"))
-        for p in track:
-            if p.speed_mps is not None:
-                pass
+        for ch_i, p in zip(cumulative_chainage(track), track):
+            if p.speed_mps is not None and p.speed_mps < 60:
+                meas.append(Measurement(name="speed_kmph", value=float(p.speed_mps * 3.6), unit="km/h", chainage_m=float(ch_i), confidence=0.6, method="gps"))
     rm.measurements = meas
 
     # ---------------- segments
-    n_seg = max(1, int(np.ceil((length + 1e-6) / segment_len))) if length > 0 else 1
+    n_seg = max(1, int(np.ceil(length / segment_len - 1e-9))) if length > 0 else 1
     segs: List[Segment] = []
+    caps = (context or {}).get("capabilities") or {}
     for i in range(n_seg):
-        s0, s1 = i * segment_len, min(length, (i + 1) * segment_len) if length > 0 else segment_len
+        last = i == n_seg - 1
+        s0, s1 = i * segment_len, (min(length, (i + 1) * segment_len) if length > 0 else segment_len)
         seg = Segment(segment_id=f"S{i + 1:03d}", start_m=float(s0), end_m=float(s1))
-        fidx = [f.index for f in frames if f.chainage_m is not None and s0 <= f.chainage_m < s1 + (1e-6 if i == n_seg - 1 else 0)]
+        def _in(x: float) -> bool:   # half-open [s0, s1), inclusive end on the last segment
+            return (s0 <= x < s1) or (last and s0 <= x <= s1 + 1e-6)
+        fidx = [f.index for f in frames if f.chainage_m is not None and _in(f.chainage_m)]
         if not fidx and length == 0:
             fidx = [f.index for f in frames]
         seg.frame_indices = fidx
@@ -84,9 +92,10 @@ def build_road_model(
             seg.start_geo, seg.end_geo = geos[0], geos[-1]
         # metrics
         by_name: Dict[str, List[float]] = defaultdict(list)
+        by_conf: Dict[str, List[float]] = defaultdict(list)
         for mm in meas:
-            if s0 - 1e-6 <= mm.chainage_m <= s1 + 1e-6 or (length == 0):
-                by_name[mm.name].append(mm.value)
+            if _in(mm.chainage_m) or (length == 0):
+                by_name[mm.name].append(mm.value); by_conf[mm.name].append(mm.confidence)
         for k, v in by_name.items():
             if k == "curve_radius_m":
                 seg.metrics[k] = float(np.min(v))          # sharpest curve governs
@@ -95,20 +104,27 @@ def build_road_model(
             elif k == "lane_width_m":
                 seg.metrics[k] = float(np.percentile(v, 25))   # conservative: narrowest typical lane
                 seg.metrics["lane_width_median_m"] = float(np.median(v))
+            elif k == "speed_kmph":
+                seg.metrics["speed_kmph_p85"] = float(np.percentile(v, 85))
+                seg.metrics["speed_kmph_mean"] = float(np.mean(v))
+            elif k == "n_lines":
+                seg.metrics[k] = float(np.percentile(v, 75))   # "no lines" only when most frames saw none
             else:
                 seg.metrics[k] = float(np.median(v))
+            seg.metric_conf[k if k not in ("speed_kmph",) else "speed_kmph_p85"] = float(np.median(by_conf[k]))
         # asset counts
         for a in assets:
-            if s0 - 1e-6 <= a.chainage_m <= s1 + 1e-6 or length == 0:
+            if _in(a.chainage_m) or length == 0:
                 seg.counts[a.asset.value] = seg.counts.get(a.asset.value, 0) + 1
         # moving road user exposure (mean per frame)
         mv: Dict[str, List[int]] = defaultdict(list)
         for j in fidx:
             c = moving_counts.get(j, {})
-            for k in ("pedestrian", "cyclist", "motorcycle", "car", "bus", "truck", "animal", "auto_rickshaw"):
+            for k in ("pedestrian", "cyclist", "motorcycle", "car", "bus", "truck", "animal", "auto_rickshaw", "parked_vehicle"):
                 mv[k].append(c.get(k, 0))
         for k, v in mv.items():
-            if v:
+            # only claim an exposure count when some loaded backend can actually see that class (else VLM counts fill in)
+            if v and (not caps or caps.get(k)):
                 seg.metrics[f"{k}_per_frame"] = float(np.mean(v))
                 seg.counts[f"{k}_max"] = int(np.max(v))
         night = [fr_by[j].is_night for j in fidx if fr_by[j].is_night is not None]

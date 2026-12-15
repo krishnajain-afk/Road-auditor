@@ -34,7 +34,7 @@ class PerceptionConfig(BaseModel):
 
 
 class SamplingConfig(BaseModel):
-    frame_interval_s: float = 1.0                 # time based when no GPS
+    frame_interval_s: float = Field(default=1.0, gt=0)   # time based when no GPS
     frame_interval_m: float = 5.0                 # distance based when GPS is available
     max_frames: int = 1500
     segment_length_m: float = 50.0

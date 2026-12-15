@@ -35,6 +35,15 @@ def write_all_outputs(report: AuditReport, out_dir: str, segment_len: float = 50
         if p and f.evidence:
             f.evidence[0].crop_path = p
     outputs: Dict[str, str] = {}
+    # annotated walk-through (numbered call-outs + original|annotated pairs) and chainage strip
+    try:
+        from .visuals import build_evidence_gallery, render_chainage_strip
+        report.gallery = build_evidence_gallery(report, out_dir)
+        strip = render_chainage_strip(report, os.path.join(out_dir, "evidence", "chainage_strip.png"))
+        if strip:
+            outputs["strip"] = strip
+    except Exception as e:  # pragma: no cover
+        outputs["gallery_error"] = str(e)
     # JSON (full machine-readable)
     jp = os.path.join(out_dir, "audit_report.json")
     with open(jp, "w", encoding="utf-8") as fh:

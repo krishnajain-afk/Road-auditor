@@ -1,0 +1,79 @@
+{
+ "footpath": {
+  "present": false,
+  "both_sides": null,
+  "clear_width_m": null,
+  "obstructed": false,
+  "kerb_height_m": 0.15,
+  "continuous": true
+ },
+ "carriageway": {
+  "lanes_visible": 3,
+  "lane_width_m": null,
+  "carriageway_width_m": null,
+  "divided": true,
+  "median_type": "raised",
+  "median_opening_visible": false,
+  "surface_condition": "good",
+  "waterlogging": false,
+  "edge_drop": false
+ },
+ "markings": {
+  "centre_line": null,
+  "lane_lines": true,
+  "edge_lines": true,
+  "condition": "faded",
+  "zebra_crossing": false,
+  "zebra_condition": null,
+  "stop_line": false,
+  "arrows": false
+ },
+ "signs": [],
+ "signals": {
+  "present": true,
+  "working": true,
+  "pedestrian_signal": false,
+  "countdown": false
+ },
+ "traffic_calming": {
+  "speed_hump": false,
+  "hump_marked": null,
+  "hump_signed": null,
+  "rumble_strip": false,
+  "speed_table": false
+ },
+ "roadside": {
+  "crash_barrier": false,
+  "barrier_condition": null,
+  "rigid_objects_near_edge": true,
+  "trees_in_clear_zone": true,
+  "guardrail_pedestrian": true,
+  "street_lights": true,
+  "poles_on_footpath": false
+ },
+ "context": {
+  "intersection": true,
+  "intersection_type": "signalised",
+  "school_zone": false,
+  "hospital_zone": false,
+  "bus_stop": false,
+  "bus_bay": false,
+  "work_zone": false,
+  "work_zone_signed": null,
+  "night": false,
+  "lighting_adequate": null,
+  "weather": "clear"
+ },
+ "hazards": [],
+ "counts": {
+  "pedestrians_on_carriageway": 0,
+  "pedestrians_on_footpath": 0,
+  "two_wheelers": 0,
+  "cars": 2,
+  "buses_trucks": 0,
+  "autos": 1,
+  "cyclists": 0,
+  "animals": 0
+ },
+ "auditor_notes": []
+}

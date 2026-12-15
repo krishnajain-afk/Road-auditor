@@ -319,6 +319,7 @@ class Segment(BaseModel):
     start_geo: Optional[GeoPoint] = None
     end_geo: Optional[GeoPoint] = None
     metrics: Dict[str, float] = Field(default_factory=dict)      # medians/means of Measurements
+    metric_conf: Dict[str, float] = Field(default_factory=dict)  # median confidence per metric
     counts: Dict[str, int] = Field(default_factory=dict)         # asset counts by type
     flags: Dict[str, bool] = Field(default_factory=dict)         # has_footpath, is_night, is_intersection...
     frame_indices: List[int] = Field(default_factory=list)
@@ -431,3 +432,4 @@ class AuditReport(BaseModel):
     methodology: Dict[str, Any] = Field(default_factory=dict)
     limitations: List[str] = Field(default_factory=list)
     outputs: Dict[str, str] = Field(default_factory=dict)   # kind -> path
+    gallery: List[Dict[str, Any]] = Field(default_factory=list)   # annotated evidence walk-through (frames with findings)

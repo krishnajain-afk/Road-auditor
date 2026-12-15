@@ -1,0 +1,112 @@
+{
+ "footpath": {
+  "present": true,
+  "both_sides": null,
+  "clear_width_m": 2.0,
+  "obstructed": true,
+  "kerb_height_m": 0.15,
+  "continuous": true
+ },
+ "carriageway": {
+  "lanes_visible": 3,
+  "lane_width_m": null,
+  "carriageway_width_m": null,
+  "divided": true,
+  "median_type": "raised",
+  "median_opening_visible": false,
+  "surface_condition": "good",
+  "waterlogging": false,
+  "edge_drop": false
+ },
+ "markings": {
+  "centre_line": null,
+  "lane_lines": false,
+  "edge_lines": false,
+  "condition": "absent",
+  "zebra_crossing": false,
+  "zebra_condition": null,
+  "stop_line": false,
+  "arrows": false
+ },
+ "signs": [
+  {
+   "type": "other",
+   "text": null,
+   "condition": "good",
+   "mounting_height_m": 2.0,
+   "side": "left"
+  }
+ ],
+ "signals": {
+  "present": false,
+  "working": null,
+  "pedestrian_signal": false,
+  "countdown": false
+ },
+ "traffic_calming": {
+  "speed_hump": false,
+  "hump_marked": null,
+  "hump_signed": null,
+  "rumble_strip": false,
+  "speed_table": false
+ },
+ "roadside": {
+  "crash_barrier": false,
+  "barrier_condition": null,
+  "rigid_objects_near_edge": true,
+  "trees_in_clear_zone": true,
+  "guardrail_pedestrian": false,
+  "street_lights": true,
+  "poles_on_footpath": false
+ },
+ "context": {
+  "intersection": false,
+  "intersection_type": "none",
+  "school_zone": false,
+  "hospital_zone": false,
+  "bus_stop": false,
+  "bus_bay": false,
+  "work_zone": false,
+  "work_zone_signed": null,
+  "night": false,
+  "lighting_adequate": null,
+  "weather": "clear"
+ },
+ "hazards": [
+  {
+   "type": "other",
+   "severity": "medium",
+   "where": "footpath",
+   "bbox": [
+    0.25,
+    0.7,
+    0.6,
+    0.95
+   ],
+   "note": "raised utility cover slab with level difference"
+  },
+  {
+   "type": "other",
+   "severity": "low",
+   "where": "footpath",
+   "bbox": [
+    0.1,
+    0.3,
+    0.3,
+    0.5
+   ],
+   "note": "board nailed to tree"
+  }
+ ],
+ "counts": {
+  "pedestrians_on_carriageway": 0,
+  "pedestrians_on_footpath": 1,
+  "two_wheelers": 1,
+  "cars": 3,
+  "buses_trucks": 0,
+  "autos": 0,
+  "cyclists": 0,
+  "animals": 0
+ },
+ "auditor_notes": []
+}
