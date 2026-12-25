@@ -19,6 +19,8 @@ WELL_KNOWN = {
 
 
 def _resolve(path: Optional[str], role: str) -> Optional[str]:
+    if path and path.strip().lower() in ("none", "off"):
+        return None   # explicitly disabled (e.g. --damage-weights none for eye-level walk footage)
     if path:
         if os.path.exists(path):
             return path
@@ -51,5 +53,5 @@ def build_detectors(cfg: PerceptionConfig, cam: CameraModel, survey_mode: str = 
         # keep the classical pothole detector as a second, conservative source even when a learned model exists:
         # fusion merges co-located observations, so the union raises recall at little precision cost
         cap = 0.45 if survey_mode == "walk" else (0.55 if has_damage else 0.65)   # paver joints/shadows: unvalidated on footpaths
-        dets.append(ClassicalDetector(cam, enable_potholes=True, pothole_conf_cap=cap, survey_mode=survey_mode))
+        dets.append(ClassicalDetector(cam, enable_potholes=cfg.classical_potholes, pothole_conf_cap=cap, survey_mode=survey_mode))
     return dets

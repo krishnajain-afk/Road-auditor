@@ -25,6 +25,7 @@ class PerceptionConfig(BaseModel):
     sign_weights: Optional[str] = None            # Indian traffic sign YOLO
     seg_weights: Optional[str] = None             # road/footpath segmentation
     use_classical: bool = True                    # classical CV fallbacks
+    classical_potholes: bool = True               # classical pothole/surface texture check (noisy on footpath pavers)
     use_ocr: bool = False
     use_vlm: bool = False                         # Claude vision checklist pass
     vlm_model: str = "claude-fable-5-1"

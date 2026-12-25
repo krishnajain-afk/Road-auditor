@@ -32,9 +32,11 @@ def main(argv=None) -> int:
     ap.add_argument("--camera-pitch", type=float, default=2.0)
     ap.add_argument("--hfov", type=float, default=70.0)
     ap.add_argument("--weights", help="general YOLO weights")
-    ap.add_argument("--damage-weights", help="road-damage YOLO weights")
+    ap.add_argument("--damage-weights", help="road-damage YOLO weights ('none' to disable)")
     ap.add_argument("--sign-weights", help="traffic-sign YOLO weights")
     ap.add_argument("--no-classical", action="store_true")
+    ap.add_argument("--no-classical-potholes", action="store_true",
+                    help="keep classical CV but skip its pothole/texture check (false alarms on paver footpaths)")
     ap.add_argument("--vlm", action="store_true", help="run Claude vision checklist pass (needs ANTHROPIC_API_KEY)")
     ap.add_argument("--vlm-frames", type=int, default=24)
     ap.add_argument("--vlm-cache", help="directory with per-frame checklist JSON (offline / reviewed vision results)")
@@ -46,7 +48,7 @@ def main(argv=None) -> int:
     cfg = AuditConfig(
         road_class=RoadClass(a.road_class), terrain=Terrain(a.terrain), design_speed_kmph=a.design_speed, posted_speed_kmph=a.posted_speed,
         perception=PerceptionConfig(yolo_weights=a.weights, damage_weights=a.damage_weights, sign_weights=a.sign_weights,
-                                    use_classical=not a.no_classical, use_vlm=a.vlm, vlm_max_frames=a.vlm_frames, vlm_cache_dir=a.vlm_cache),
+                                    use_classical=not a.no_classical, classical_potholes=not a.no_classical_potholes, use_vlm=a.vlm, vlm_max_frames=a.vlm_frames, vlm_cache_dir=a.vlm_cache),
         survey_mode=a.mode,
         sampling=SamplingConfig(frame_interval_s=a.interval, max_frames=a.max_frames, segment_length_m=a.segment, reuse_frames_dir=a.reuse_frames),
         camera=CameraDefaults(height_m=a.camera_height, pitch_deg=a.camera_pitch, hfov_deg=a.hfov),
