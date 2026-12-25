@@ -145,7 +145,7 @@ Review every sampled frame in your sheets. A sheet takes 4 frames; write 4 JSON 
 When finished, run the validator and fix every error before reporting:
 
 ```bash
-cd "/Users/krishnajaincfi/Road Auditor/repo" && .venv/bin/python -m cfi_road_auditor.rtw.validate <review_dir>
+.venv/bin/python -m cfi_road_auditor.rtw.validate <review_dir>
 ```
 
 Report back: frames reviewed, frames marked unusable, count per kind, number of `stepped_onto_road` frames,
